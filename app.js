@@ -188,7 +188,13 @@ const roofLightMat = new THREE.MeshStandardMaterial({ map: createRoofTexture('#c
 // associados aos contornos do OSM por ferramentas/mapa_oficial/. Os nomes do OSM não são exibidos.
 const OFFICIAL_NAMES_URL = './mapas/oficiais/nomes_oficiais.json';
 const SECTOR_LABEL = { A: 'Setor A', B: 'Setor B', C: 'Setor C', E: 'Setor Esportivo' };
+// Ajustes conferidos pela PU (prédios inexistentes, nomes e alturas); têm prioridade sobre os nomes oficiais
+const MANUAL_ADJUSTMENTS_URL = './mapas/oficiais/ajustes_manuais.json';
 let officialNames = {};
+let removedBuildings = new Set();
+let heightOverrides = {};
+let manualNamedIds = new Set();
+let extraFeatures = []; // pisos e caminhos que não estão no OSM (GeoJSON em lon/lat do Campus Sede)
 
 async function loadOfficialNames() {
   try {
@@ -198,6 +204,18 @@ async function loadOfficialNames() {
   } catch (err) {
     console.warn('Não foi possível carregar os nomes oficiais; os prédios ficarão sem nome.', err);
     officialNames = {};
+  }
+  try {
+    const res = await fetch(MANUAL_ADJUSTMENTS_URL);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const adj = await res.json();
+    removedBuildings = new Set(Object.keys(adj.remover || {}));
+    heightOverrides = adj.alturas || {};
+    manualNamedIds = new Set(Object.keys(adj.nomes || {}));
+    extraFeatures = Array.isArray(adj.extras) ? adj.extras : [];
+    Object.assign(officialNames, adj.nomes || {});
+  } catch (err) {
+    console.warn('Não foi possível carregar os ajustes manuais dos prédios.', err);
   }
 }
 
@@ -475,6 +493,7 @@ const matYellowCurb = new THREE.MeshStandardMaterial({ color: 0xd4a72c, roughnes
 
 // Pisos de áreas (UV em metros)
 const matCampusGround = makePbrMaterial('Ground037', { repeat: 1 / 13, color: 0xd8cfae, normalScale: 0.9 });
+const matConcrete = new THREE.MeshStandardMaterial({ color: 0xcfccc4, roughness: 0.95, metalness: 0 });
 const matGrass = makePbrMaterial('Grass004', { repeat: 1 / 4, color: 0xc9cf98, normalScale: 0.8 });
 const matWood = makePbrMaterial('Grass004', { repeat: 1 / 4, color: 0x8f9e62, normalScale: 0.8 });
 const matScrub = makePbrMaterial('Ground037', { repeat: 1 / 6, color: 0xb7b48c, normalScale: 0.9 });
@@ -519,6 +538,10 @@ function pickAreaMaterial(props) {
   if (props.natural === 'water' || props.water) return { mat: matWater, y: 0.05 };
   if (props.amenity === 'university') return { mat: matCampusGround, y: 0.01 };
   if (props.amenity === 'parking') return { mat: matCobbleParking, y: 0.08 };
+  // Pisos de pedestre (áreas cimentadas/pavimentadas): logo abaixo das calçadas (0.11)
+  if (props['area:highway'] || (props.highway === 'pedestrian' && props.area === 'yes')) {
+    return { mat: props.surface === 'concrete' ? matConcrete : matSidewalk, y: 0.09 };
+  }
   if (props.leisure === 'track') return { mat: props.surface === 'grass' ? matPitchGrass : matTrack, y: 0.06 };
   if (props.leisure === 'pitch' || props.sport) {
     if (props.surface === 'grass' || (!props.surface && props.sport === 'soccer')) return { mat: matPitchGrass, y: 0.07 };
@@ -1221,6 +1244,7 @@ async function loadCampus(campusKey) {
     const res = await fetch(cfg.file);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const geojson = await res.json();
+    if (campusKey === 'sede' && extraFeatures.length) geojson.features.push(...extraFeatures);
 
     let buildingCount = 0;
     let roadCount = 0;
@@ -1289,13 +1313,16 @@ async function loadCampus(campusKey) {
       if (props.building && geom.type === 'Polygon') {
         const ring = geom.coordinates[0];
         if (!ring || ring.length < 4) continue;
+        if (removedBuildings.has(feature.id)) continue; // não existe no campus (ajustes_manuais.json)
 
         const bc = ringCenter(ring.map(toXZ));
         if (!inCampus(bc.x, bc.z)) continue; // prédios fora da UFCG não entram
 
         const shape = createPolygonShape(ring, cfg.center);
         const facadeEntry = USE_FACADE_TEXTURES ? findFacadeEntry(feature) : null;
-        const height = facadeEntry && facadeEntry.altura > 0 ? facadeEntry.altura : estimateHeight(props);
+        const height = heightOverrides[feature.id] > 0
+          ? heightOverrides[feature.id]
+          : facadeEntry && facadeEntry.altura > 0 ? facadeEntry.altura : estimateHeight(props);
         const official = officialNames[feature.id] || null;
         const isNamed = Boolean(official);
         const levels = parseFloat(props['building:levels']);
@@ -1325,6 +1352,7 @@ async function loadCampus(campusKey) {
           texturedMat,
           baseMat,
           official,
+          manualName: manualNamedIds.has(feature.id),
           name: official ? officialDisplayName(official) : 'Edificação sem identificação no mapa oficial'
         };
 
@@ -1358,7 +1386,7 @@ async function loadCampus(campusKey) {
           for (let k = 0; k < xzRing.length - 1; k++) veg.fenceGrid.add(xzRing[k], xzRing[k + 1], 0);
         }
         if (props.natural === 'water' || props.water || props.amenity === 'parking' || props.leisure === 'pitch' ||
-            props.leisure === 'track' || props.sport) veg.blockRings.push(xzRing);
+            props.leisure === 'track' || props.sport || props['area:highway']) veg.blockRings.push(xzRing);
         else if (props.natural === 'wood') veg.woodRings.push(xzRing);
         else if (props.natural === 'scrub') veg.scrubRings.push(xzRing);
         else if (['park', 'garden'].includes(props.leisure) || props.landuse === 'grass') veg.parkRings.push(xzRing);
@@ -1543,7 +1571,8 @@ function selectBuilding(mesh) {
   const credits = mesh.userData.facadeCredits || [];
   if (credits.length) lines.push(`Fachada: foto de ${credits.join(', ')} — Wikimedia Commons`);
   else if (mesh.userData.facadeType === 'neutro') lines.push('Fachada: genérica (sem foto verificada)');
-  if (official) lines.push('Fonte do nome: mapa oficial da UFCG (Prefeitura Universitária)');
+  if (official && !mesh.userData.manualName) lines.push('Fonte do nome: mapa oficial da UFCG (Prefeitura Universitária)');
+  else if (official) lines.push('Fonte do nome: Prefeitura Universitária (ajuste manual)');
   infoMeta.textContent = lines.join('\n');
   renderObrasInCard(mesh);
   if (isMobileLayout()) {

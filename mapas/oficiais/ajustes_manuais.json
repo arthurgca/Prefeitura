@@ -1,0 +1,37 @@
+{
+ "descricao": "Ajustes manuais sobre os prédios do OSM, conferidos pela Prefeitura Universitária. Tem prioridade sobre nomes_oficiais.json (que é gerado por ferramentas/mapa_oficial/assemble.py) e não é sobrescrito por ele.",
+ "remover": {
+  "way/236765783": "AE - Ginásio de Esportes (não existe; área a leste da Reitoria / atrás do Rosa Tânia)",
+  "way/523987159": "AE - Ginásio de Esportes, anexo (não existe)",
+  "way/544669838": "Edificação sem nome atrás do Rosa Tânia (não existe)",
+  "way/524425927": "Alojamento - Campo de Futebol (OSM) (não existe)",
+  "way/523987158": "Edificação sem nome ao lado do ginásio (não existe)",
+  "way/544664991": "Praça de Alimentação duplicada no OSM (fica só way/523988998)"
+ },
+ "nomes": {
+  "way/523638502": [{ "setor": "B", "numero": 8, "nome": "BE - CRECHE PRÉ - ESCOLA" }],
+  "way/522489713": [{ "setor": "C", "numero": 1, "nome": "CR - LABORATÓRIO DE HIDRÁULICA" }],
+  "way/523988998": [{ "setor": null, "numero": null, "nome": "PRAÇA DE ALIMENTAÇÃO" }],
+  "way/544664995": [{ "setor": null, "numero": null, "nome": "QUIOSQUE" }],
+  "way/523610696": [{ "setor": null, "numero": null, "nome": "GUARITA" }],
+  "way/556845104": [{ "setor": null, "numero": null, "nome": "QUIOSQUE DO HELHÃO" }],
+  "way/544669851": [{ "setor": null, "numero": null, "nome": "QUIOSQUE" }],
+  "way/544669852": [{ "setor": null, "numero": null, "nome": "QUIOSQUE" }],
+  "way/524328904": [{ "setor": null, "numero": null, "nome": "PRAÇA DAS PROFISSÕES" }]
+ },
+ "alturas": {},
+ "extras": [
+  {
+   "type": "Feature",
+   "id": "extra/praca-alimentacao-piso",
+   "properties": { "area:highway": "footway", "surface": "concrete", "name": "Piso cimentado - Praça de Alimentação" },
+   "geometry": { "type": "Polygon", "coordinates": [[[-35.9106323, -7.2163563], [-35.9105741, -7.2159525], [-35.9106894, -7.2159325], [-35.9107641, -7.2163391], [-35.9106323, -7.2163563]]] }
+  },
+  {
+   "type": "Feature",
+   "id": "extra/praca-alimentacao-caminho",
+   "properties": { "highway": "footway", "surface": "paving_stones", "name": "Caminho ao lado dos quiosques da Praça de Alimentação" },
+   "geometry": { "type": "LineString", "coordinates": [[-35.910579, -7.215927], [-35.9105926, -7.2160183], [-35.9106415, -7.2163494], [-35.9106451, -7.2163847], [-35.9106216, -7.2164354]] }
+  }
+ ]
+}
