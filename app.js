@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as XLSX from 'xlsx';
 
 const CAMPUSES = {
@@ -51,8 +52,9 @@ controls.touches = {
 };
 
 // --- Céu e sol (manhã clara, sol a leste-nordeste) ---
-const SUN_ELEVATION = 52; // graus acima do horizonte
-const SUN_AZIMUTH = 60;   // graus a partir do norte, sentido horário
+// Sol das ~9h: baixo o bastante para sombras longas que dão volume aos blocos
+const SUN_ELEVATION = 40; // graus acima do horizonte
+const SUN_AZIMUTH = 65;   // graus a partir do norte, sentido horário
 const sunDir = new THREE.Vector3().setFromSphericalCoords(
   1,
   THREE.MathUtils.degToRad(90 - SUN_ELEVATION),
@@ -80,13 +82,13 @@ envSky.material.uniforms.mieDirectionalG.value = 0.8;
 envSky.material.uniforms.sunPosition.value.copy(sunDir);
 envScene.add(envSky);
 scene.environment = pmrem.fromScene(envScene).texture;
-scene.environmentIntensity = 0.55;
+scene.environmentIntensity = 0.42;
 
-// --- Luzes ---
-const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x9a8a6a, 0.45);
+// --- Luzes (ambiente mais baixo = sombras com mais contraste) ---
+const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x9a8a6a, 0.32);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xfff1dc, 2.6);
+const dirLight = new THREE.DirectionalLight(0xfff1dc, 3.0);
 dirLight.position.copy(sunDir).multiplyScalar(900);
 dirLight.castShadow = true;
 const shadowSize = isHighEndDesktop ? 4096 : 2048;
@@ -157,7 +159,8 @@ const matDefault = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 
 const matNamed = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.55, metalness: 0.08 });
 const matHighlight = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.1 });
 const matSelected = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4, metalness: 0.1 });
-const matEdge = new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35 });
+// Contorno bem leve: a separação telhado/parede já vem da luz
+const matEdge = new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.16 });
 
 function createRoofTexture(baseColor) {
   const canvas = document.createElement('canvas');
@@ -228,8 +231,97 @@ function officialDisplayName(entries) {
 // As fotos de fachada (predios.json + mapas/texturas/predios/) ficam guardadas para depois:
 // basta trocar para true para religar.
 const USE_FACADE_TEXTURES = false;
-const matWallPlain = new THREE.MeshStandardMaterial({ color: 0xeeebe4, roughness: 0.85, metalness: 0 });
-const matRoofPlain = new THREE.MeshStandardMaterial({ color: 0xcdc9c1, roughness: 0.9, metalness: 0 });
+
+// --- Acabamento procedural (shaders) ---
+// Ruído de valor barato, usado no chão (quebra a repetição) e nada mais
+const GLSL_NOISE = /* glsl */ `
+float pu_hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float pu_vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(pu_hash12(i), pu_hash12(i + vec2(1.0, 0.0)), u.x),
+             mix(pu_hash12(i + vec2(0.0, 1.0)), pu_hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}`;
+
+/**
+ * Paredes de maquete: faixas de janelas por pavimento (módulos de 4 m) e escurecimento na base
+ * (sombra de contato). Lê o atributo aFacade = (u em módulos ao longo da parede, -, altura do prédio);
+ * altura 0 desliga as janelas (platibandas).
+ */
+function enhanceWallMaterial(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFacade;\nvarying vec3 vFacade;\nvarying float vLocalY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = aFacade;\nvLocalY = position.y;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vFacade;
+varying float vLocalY;
+float pu_band(float x, float a, float b) {
+  float w = max(fwidth(x), 1e-4);
+  return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x));
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float h = vFacade.z;
+  float y = vLocalY;
+  if (h > 0.5) {
+    const float FL = ${FLOOR_HEIGHT.toFixed(2)};
+    float idx = floor(y / FL);
+    float fy = y - idx * FL;
+    float fx = fract(vFacade.x);
+    float fits = step(idx * FL + 2.45, h - 0.3);
+    float win = pu_band(fy, 0.95, 2.45) * pu_band(fx, 0.08, 0.92) * (1.0 - pu_band(fx, 0.49, 0.51)) * fits;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.32, 0.38), win * 0.82);
+    // laje entre pavimentos
+    float slab = pu_band(fy, 0.0, 0.16) * step(0.5, idx) * step(y, h - 0.2);
+    diffuseColor.rgb *= 1.0 - slab * 0.1;
+  }
+  // sombra de contato com o chão
+  diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 2.6, y));
+}`);
+  };
+  mat.customProgramCacheKey = () => 'pu-wall';
+  return mat;
+}
+
+/** Pisos naturais: mistura duas escalas da textura e manchas amplas de cor (sem grade de repetição). */
+function enhanceGroundMaterial(mat, { patch = 0.18, dry = 0.35 } = {}) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vGroundXZ;\n${GLSL_NOISE}`)
+      .replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  float pu_bl = pu_vnoise(vGroundXZ / 21.0);
+  vec4 pu_a = texture2D(map, vMapUv);
+  vec4 pu_b = texture2D(map, mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.41 + vec2(0.37, 0.11));
+  diffuseColor *= mix(pu_a, pu_b, smoothstep(0.3, 0.7, pu_bl));
+#endif
+{
+  float n1 = pu_vnoise(vGroundXZ / 46.0);
+  float n2 = pu_vnoise(vGroundXZ / 11.0 + 7.3);
+  diffuseColor.rgb *= 1.0 + ${patch.toFixed(3)} * ((n1 * 0.7 + n2 * 0.3) * 2.0 - 1.0);
+  float n3 = pu_vnoise(vGroundXZ / 70.0 + 19.1);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.02, 0.78), smoothstep(0.55, 0.85, n3) * ${dry.toFixed(3)});
+}`);
+  };
+  mat.customProgramCacheKey = () => `pu-ground-${patch}-${dry}`;
+  return mat;
+}
+
+const matWallPlain = enhanceWallMaterial(new THREE.MeshStandardMaterial({ color: 0xeeebe4, roughness: 0.85, metalness: 0 }));
+// Telhado um pouco mais escuro e frio que as paredes: as quinas se destacam pela luz
+const matRoofPlain = new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.95, metalness: 0 });
+const matRoofDetail = new THREE.MeshStandardMaterial({ color: 0xd9d6cf, roughness: 0.8, metalness: 0.05 });
+const matApron = new THREE.MeshStandardMaterial({ color: 0xd8d4cb, roughness: 0.95, metalness: 0 });
 const plainBuildingMat = [matRoofPlain, matWallPlain]; // grupos do ExtrudeGeometry: 0 = tampas, 1 = paredes
 
 // --- Fachadas por prédio (configuradas em ./mapas/texturas/predios.json) ---
@@ -498,6 +590,11 @@ const matGrass = makePbrMaterial('Grass004', { repeat: 1 / 4, color: 0xc9cf98, n
 const matWood = makePbrMaterial('Grass004', { repeat: 1 / 4, color: 0x8f9e62, normalScale: 0.8 });
 const matScrub = makePbrMaterial('Ground037', { repeat: 1 / 6, color: 0xb7b48c, normalScale: 0.9 });
 const matPitchGrass = makePbrMaterial('Grass004', { repeat: 1 / 3, color: 0xa9c98a, normalScale: 0.5 });
+enhanceGroundMaterial(matCampusGround, { patch: 0.14, dry: 0.25 });
+enhanceGroundMaterial(matGrass, { patch: 0.2, dry: 0.4 });
+enhanceGroundMaterial(matWood, { patch: 0.18, dry: 0.2 });
+enhanceGroundMaterial(matScrub, { patch: 0.16, dry: 0.3 });
+enhanceGroundMaterial(matPitchGrass, { patch: 0.08, dry: 0 });
 const matPitchDirt = new THREE.MeshStandardMaterial({ color: 0xb9895e, roughness: 0.95 });
 const matPitchSand = new THREE.MeshStandardMaterial({ color: 0xe3d3a8, roughness: 1 });
 const matTrack = new THREE.MeshStandardMaterial({ color: 0xa8563f, roughness: 0.9 });
@@ -756,6 +853,382 @@ function createPolygonShape(ring, center) {
   return shape;
 }
 
+// =====================================================================
+// --- Acabamento dos blocos: platibanda, volumes no telhado, siglas e calçada ---
+// =====================================================================
+const PARAPET_H = 0.6;   // altura da platibanda (m)
+const PARAPET_T = 0.35;  // espessura
+const APRON_W = 1.2;     // faixa de piso ao redor do prédio
+const LABEL_FADE = { near: 230, far: 400 }; // siglas somem ao afastar a câmera
+let roofLabels = [];
+
+// Contorno [{x,z}] aberto e sem pontos repetidos
+function cleanRing(ring) {
+  const out = [];
+  for (const p of ring) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.05) out.push(p);
+  }
+  while (out.length > 1 && Math.hypot(out[0].x - out[out.length - 1].x, out[0].z - out[out.length - 1].z) <= 0.05) out.pop();
+  return out;
+}
+
+function ringSignedArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p.x * q.z - q.x * p.z;
+  }
+  return a / 2;
+}
+
+/** Desloca o contorno t metros para dentro (t < 0: para fora), com quinas em meia-esquadria limitada. */
+function offsetRing(pts, t) {
+  const n = pts.length;
+  const s = ringSignedArea(pts) > 0 ? 1 : -1;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    const la = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+    const lb = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+    const n1x = (-(p1.z - p0.z) / la) * s;
+    const n1z = ((p1.x - p0.x) / la) * s;
+    const n2x = (-(p2.z - p1.z) / lb) * s;
+    const n2z = ((p2.x - p1.x) / lb) * s;
+    let mx = n1x + n2x;
+    let mz = n1z + n2z;
+    const lm = Math.hypot(mx, mz);
+    if (lm < 1e-6) {
+      mx = n1x;
+      mz = n1z;
+    } else {
+      mx /= lm;
+      mz /= lm;
+    }
+    const cos = Math.max(mx * n1x + mz * n1z, 1 / 3);
+    out.push({ x: p1.x + (mx * t) / cos, z: p1.z + (mz * t) / cos });
+  }
+  return out;
+}
+
+// Eixos do prédio (ao longo da maior parede) e retângulo envolvente nesses eixos
+function footprintFrame(pts) {
+  let best = -1;
+  let ang = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len > best) {
+      best = len;
+      ang = Math.atan2(b.z - a.z, b.x - a.x);
+    }
+  }
+  let ux = Math.cos(ang);
+  let uz = Math.sin(ang);
+  const extents = (ax, az) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of pts) {
+      const v = p.x * ax + p.z * az;
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    return [lo, hi];
+  };
+  let [u0, u1] = extents(ux, uz);
+  let [v0, v1] = extents(-uz, ux);
+  if (v1 - v0 > u1 - u0) {
+    // o lado mais comprido é o outro eixo
+    [ux, uz] = [-uz, ux];
+    [u0, u1, v0, v1] = [v0, v1, -u1, -u0];
+  }
+  const vx = -uz;
+  const vz = ux;
+  const um = (u0 + u1) / 2;
+  const vm = (v0 + v1) / 2;
+  return {
+    ux, uz, vx, vz,
+    long: u1 - u0,
+    short: v1 - v0,
+    cx: ux * um + vx * vm,
+    cz: uz * um + vz * vm,
+    area: Math.abs(ringSignedArea(pts))
+  };
+}
+
+// Texto pintado no telhado: a sigla ("AA - REITORIA" -> "AA", "AF 1 - CAIXA" -> "AF 1");
+// sem sigla no mapa oficial, o próprio nome ("LABDES", "MUSEU DO SEMIÁRIDO").
+function roofSigla(official) {
+  if (!official) return null;
+  const nomes = [...new Set(official.map((e) => String(e.nome || '').trim()).filter(Boolean))];
+  const siglas = [...new Set(nomes.map((n) => n.split(' - ')[0].trim()))]
+    .filter((s) => /^[A-Z]{1,5}( ?\d{1,2})?$/.test(s));
+  if (siglas.length) return { text: siglas.join(' / '), isSigla: true };
+  if (!nomes.length) return null;
+  const nome = nomes[0].split(' - ')[0].replace(/\s*\(.*?\)\s*/g, ' ').trim();
+  return nome ? { text: nome, isSigla: false } : null;
+}
+
+function createSiglaTexture(text) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const font = 'bold 92px system-ui, Segoe UI, Arial';
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 40;
+  canvas.height = 120;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(30, 41, 59, 1)';
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 4);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = MAX_ANISO;
+  return tex;
+}
+
+/**
+ * Encaixa a sigla no telhado: testa os pontos mais afastados das bordas (centro "visual" do telhado,
+ * que em prédios em L/U não é o centro do retângulo envolvente) nos dois eixos do prédio e fica com
+ * o maior retângulo de texto que cabe inteiro, a `margin` m das bordas. null se não couber legível.
+ */
+const LABEL_MIN_H = 1.0;
+function fitRoofLabel(pts, frame, aspect, maxH, margin) {
+  const edgeDist = (x, z) => {
+    let d = Infinity;
+    for (let i = 0; i < pts.length; i++) d = Math.min(d, distToSegment(x, z, pts[i], pts[(i + 1) % pts.length]));
+    return d;
+  };
+  const inside = (x, z) => pointInRing(x, z, pts) && edgeDist(x, z) >= margin;
+
+  // candidatos: grade sobre o prédio, ordenada pela distância às bordas
+  const step = Math.max(0.5, Math.min(frame.long, frame.short) / 10);
+  const cands = [];
+  for (let u = -frame.long / 2; u <= frame.long / 2; u += step) {
+    for (let v = -frame.short / 2; v <= frame.short / 2; v += step) {
+      const x = frame.cx + u * frame.ux + v * frame.vx;
+      const z = frame.cz + u * frame.uz + v * frame.vz;
+      if (pointInRing(x, z, pts)) cands.push({ x, z, d: edgeDist(x, z) });
+    }
+  }
+  cands.sort((a, b) => b.d - a.d);
+
+  // retângulo (texto ao longo de a) cabe? amostra o contorno dele
+  const fits = (c, ax, az, h) => {
+    const hw = (h * aspect) / 2;
+    const hh = h / 2;
+    const N = 10;
+    for (let k = 0; k <= N; k++) {
+      const t = (k / N) * 2 - 1;
+      const probes = [[t * hw, -hh], [t * hw, hh], [-hw, t * hh], [hw, t * hh]];
+      for (const [pu, pv] of probes) {
+        if (!inside(c.x + pu * ax - pv * az, c.z + pu * az + pv * ax)) return false;
+      }
+    }
+    return true;
+  };
+
+  let best = null;
+  const axes = [[frame.ux, frame.uz, 1], [frame.vx, frame.vz, 0.8]]; // texto ao longo do lado comprido é preferido
+  for (const [ax, az, pref] of axes) {
+    for (const c of cands.slice(0, 10)) {
+      if (!fits(c, ax, az, LABEL_MIN_H)) continue;
+      let lo = LABEL_MIN_H;
+      let hi = maxH;
+      if (fits(c, ax, az, hi)) lo = hi;
+      else {
+        for (let it = 0; it < 12; it++) {
+          const mid = (lo + hi) / 2;
+          if (fits(c, ax, az, mid)) lo = mid;
+          else hi = mid;
+        }
+      }
+      // altura "útil" um pouco abaixo do máximo, para o texto não encostar na borda
+      const h = lo * 0.92;
+      if (!best || h * pref > best.score) best = { x: c.x, z: c.z, ax, az, h, w: h * aspect, score: h * pref };
+    }
+  }
+  return best;
+}
+
+/**
+ * Detalhes de um prédio: platibanda (filha da malha, usa o mesmo material), contorno, sigla pintada
+ * no telhado e pedidos de volumes técnicos/calçada que finishBuildingDressing junta em poucas malhas.
+ */
+function addBuildingDressing(mesh, ringXZ, height, dress) {
+  const pts = cleanRing(ringXZ);
+  if (pts.length < 3) return;
+  const frame = footprintFrame(pts);
+  const toShape = (r) => r.map((p) => new THREE.Vector2(p.x, -p.z));
+
+  // Calçada ao redor da base (tira o aspecto de prédio "colado" no gramado)
+  const apron = new THREE.ShapeGeometry(new THREE.Shape(toShape(offsetRing(pts, -APRON_W))));
+  apron.rotateX(-Math.PI / 2);
+  apron.translate(0, 0.1, 0);
+  dress.aprons.push(apron);
+
+  // Platibanda: borda elevada com o miolo do telhado rebaixado
+  let parapet = false;
+  if (frame.short >= 5 && height >= 3) {
+    const inner = offsetRing(pts, PARAPET_T);
+    const ratio = ringSignedArea(inner) / ringSignedArea(pts);
+    if (ratio > 0.3 && inner.every((p) => pointInRing(p.x, p.z, pts))) {
+      const shape = new THREE.Shape(toShape(pts));
+      shape.holes.push(new THREE.Path(toShape(inner)));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: PARAPET_H, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, height, 0);
+      geo.setAttribute('aFacade', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
+      const pm = new THREE.Mesh(geo, mesh.material);
+      pm.castShadow = true;
+      pm.receiveShadow = true;
+      mesh.add(pm);
+      mesh.userData.parapet = pm;
+      parapet = true;
+    }
+  }
+
+  // Contorno suave (com platibanda, a aresta do topo sobe junto)
+  const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 25);
+  if (parapet) {
+    const ep = edgeGeo.attributes.position;
+    for (let i = 0; i < ep.count; i++) if (Math.abs(ep.getY(i) - height) < 1e-3) ep.setY(i, height + PARAPET_H);
+  }
+  mesh.add(new THREE.LineSegments(edgeGeo, matEdge));
+
+  // Sigla pintada no telhado: no ponto mais "interno" do telhado, do maior tamanho que caiba inteiro
+  let fit = null;
+  const sigla = roofSigla(mesh.userData.official);
+  if (sigla) {
+    const tex = createSiglaTexture(sigla.text);
+    const aspect = tex.image.width / tex.image.height;
+    // nomes por extenso ficam menores que as siglas
+    fit = fitRoofLabel(pts, frame, aspect, sigla.isSigla ? 6 : 3.2, (parapet ? PARAPET_T : 0) + 0.5);
+    if (fit) {
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex, transparent: true, depthWrite: false, roughness: 1, opacity: 0,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+      });
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(fit.w, fit.h), mat);
+      // texto da esquerda para a direita para quem olha do sul (vista inicial)
+      let rx = fit.ax;
+      let rz = fit.az;
+      if (rx < -1e-3 || (Math.abs(rx) <= 1e-3 && rz > 0)) {
+        rx = -rx;
+        rz = -rz;
+      }
+      // deita o plano (X) e depois gira em torno do eixo vertical (Y); updateRoofLabels vira 180°
+      // quando a câmera está do outro lado, para o texto nunca ficar de cabeça para baixo
+      label.userData.yaw = Math.atan2(-rz, rx);
+      label.rotation.set(-Math.PI / 2, label.userData.yaw, 0, 'YXZ');
+      label.position.set(fit.x, height + 0.04, fit.z);
+      label.visible = false;
+      label.renderOrder = 2;
+      campusGroup.add(label);
+      roofLabels.push(label);
+    } else {
+      tex.dispose();
+    }
+  }
+
+  // Volumes técnicos no telhado (casas de máquinas, caixas d'água, condensadoras)
+  if (frame.area < 250 || height < 4) return;
+  const rand = dress.rand;
+  const count = Math.min(7, Math.floor(frame.area / 200));
+  const kinds = [
+    { key: 'machine', w: 3.2, d: 2.6, p: 0.25 },
+    { key: 'tank', w: 2.4, d: 2.4, p: 0.25 },
+    { key: 'ac', w: 1.3, d: 0.9, p: 0.5 }
+  ];
+  for (let n = 0; n < count; n++) {
+    const r = rand();
+    const kind = r < kinds[0].p ? kinds[0] : r < kinds[0].p + kinds[1].p ? kinds[1] : kinds[2];
+    const margin = Math.hypot(kind.w, kind.d) / 2 + PARAPET_T + 0.6;
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const u = (rand() - 0.5) * frame.long;
+      const v = (rand() - 0.5) * frame.short;
+      const x = frame.cx + u * frame.ux + v * frame.vx;
+      const z = frame.cz + u * frame.uz + v * frame.vz;
+      if (fit) {
+        // não cobre a sigla
+        const du = (x - fit.x) * fit.ax + (z - fit.z) * fit.az;
+        const dv = -(x - fit.x) * fit.az + (z - fit.z) * fit.ax;
+        if (Math.abs(du) < fit.w / 2 + margin && Math.abs(dv) < fit.h / 2 + margin) continue;
+      }
+      if (!pointInRing(x, z, pts)) continue;
+      let ok = true;
+      for (let i = 0; i < pts.length && ok; i++) if (distToSegment(x, z, pts[i], pts[(i + 1) % pts.length]) < margin) ok = false;
+      if (ok && dress.roofItems.some((it) => Math.hypot(it.x - x, it.z - z) < margin + 1.5)) ok = false;
+      if (!ok) continue;
+      dress.roofItems.push({ key: kind.key, x, z, y: height, rot: -Math.atan2(frame.uz, frame.ux) });
+      break;
+    }
+  }
+}
+
+const matRoofTank = new THREE.MeshStandardMaterial({ color: 0x7f97ad, roughness: 0.6, metalness: 0.05 });
+
+// Junta os volumes de telhado em InstancedMesh e as calçadas numa malha só
+function finishBuildingDressing(dress) {
+  const geos = {
+    machine: new THREE.BoxGeometry(3.2, 2.4, 2.6).translate(0, 1.2, 0),
+    tank: new THREE.CylinderGeometry(1.1, 1.1, 1.7, 14).translate(0, 0.85, 0),
+    ac: new THREE.BoxGeometry(1.3, 1.0, 0.9).translate(0, 0.5, 0)
+  };
+  const mats = { machine: matRoofDetail, tank: matRoofTank, ac: matRoofDetail };
+  const dummy = new THREE.Object3D();
+  for (const key of Object.keys(geos)) {
+    const items = dress.roofItems.filter((it) => it.key === key);
+    if (!items.length) continue;
+    const inst = new THREE.InstancedMesh(geos[key], mats[key], items.length);
+    items.forEach((it, i) => {
+      dummy.position.set(it.x, it.y, it.z);
+      dummy.rotation.set(0, it.rot, 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    campusGroup.add(inst);
+  }
+  if (dress.aprons.length) {
+    const merged = mergeGeometries(dress.aprons, false);
+    dress.aprons.forEach((g) => g.dispose());
+    if (merged) {
+      const apronMesh = new THREE.Mesh(merged, matApron);
+      apronMesh.receiveShadow = true;
+      campusGroup.add(apronMesh);
+    }
+  }
+}
+
+// Troca o material do prédio (e da platibanda, que acompanha a cor)
+function paintBuilding(mesh, mat) {
+  mesh.material = mat;
+  if (mesh.userData.parapet) mesh.userData.parapet.material = mat;
+}
+
+// Siglas aparecem ao aproximar a câmera e giram para ficar legíveis de qualquer lado
+const camRight = new THREE.Vector3();
+function updateRoofLabels() {
+  camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+  for (const label of roofLabels) {
+    const d = camera.position.distanceTo(label.position);
+    const o = 1 - THREE.MathUtils.smoothstep(d, LABEL_FADE.near, LABEL_FADE.far);
+    label.visible = o > 0.01;
+    label.material.opacity = o * 0.85;
+    if (!label.visible) continue;
+    // direção "direita" do texto com o giro base: (cos yaw, 0, -sin yaw)
+    const yaw = label.userData.yaw;
+    const facing = Math.cos(yaw) * camRight.x - Math.sin(yaw) * camRight.z;
+    label.rotation.y = facing >= 0 ? yaw : yaw + Math.PI;
+  }
+}
+
 function clearCampus() {
   scene.remove(campusGroup);
   campusGroup.traverse((obj) => {
@@ -764,6 +1237,7 @@ function clearCampus() {
   campusGroup = new THREE.Group();
   scene.add(campusGroup);
   buildingMeshes = [];
+  roofLabels = [];
   hoveredMesh = null;
   selectedMesh = null;
   hideInfoCard();
@@ -1267,6 +1741,7 @@ async function loadCampus(campusKey) {
       treeNodes: []
     };
     const roadDefs = [];
+    const dress = { roofItems: [], aprons: [], rand: mulberry32(20261218) };
 
     // Foco no campus: só entram prédios dentro do limite da UFCG; vias e áreas só no campus
     // ou numa faixa de contexto ao redor dele.
@@ -1338,6 +1813,14 @@ async function loadCampus(campusKey) {
           ? applyFacadeLayout(extrudeGeo, height, facadeEntry, floors)
           : plainBuildingMat;
         extrudeGeo.rotateX(-Math.PI / 2);
+        // Dados do shader das paredes: u (módulos de 4 m) e altura do prédio
+        const uvAttr = extrudeGeo.attributes.uv;
+        const facadeData = new Float32Array(uvAttr.count * 3);
+        for (let k = 0; k < uvAttr.count; k++) {
+          facadeData[k * 3] = uvAttr.getX(k);
+          facadeData[k * 3 + 2] = height;
+        }
+        extrudeGeo.setAttribute('aFacade', new THREE.Float32BufferAttribute(facadeData, 3));
 
         const baseMat = texturedMat;
         const mesh = new THREE.Mesh(extrudeGeo, baseMat);
@@ -1356,14 +1839,11 @@ async function loadCampus(campusKey) {
           name: official ? officialDisplayName(official) : 'Edificação sem identificação no mapa oficial'
         };
 
-        // Contorno suave
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(extrudeGeo, 25), matEdge);
-        mesh.add(edges);
-
         campusGroup.add(mesh);
         buildingMeshes.push(mesh);
 
         const bRing = ring.map(toXZ);
+        addBuildingDressing(mesh, bRing, height, dress); // platibanda, contorno, sigla, telhado, calçada
         veg.buildingRings.push(bRing);
         for (let k = 0; k < bRing.length - 1; k++) veg.buildingGrid.add(bRing[k], bRing[k + 1], 0);
 
@@ -1452,6 +1932,7 @@ async function loadCampus(campusKey) {
       roadCount++;
     }
 
+    finishBuildingDressing(dress);
     if (veg.campusRing) addVegetation(veg);
     addEntranceGateSede();
     addCampusFence(geojson, cfg.center);
@@ -1546,14 +2027,14 @@ const infoMeta = document.getElementById('info-meta');
 
 function selectBuilding(mesh) {
   if (selectedMesh && selectedMesh !== mesh) {
-    selectedMesh.material = selectedMesh.userData.baseMat;
+    paintBuilding(selectedMesh, selectedMesh.userData.baseMat);
   }
   selectedMesh = mesh;
   if (!mesh) {
     hideInfoCard();
     return;
   }
-  mesh.material = matSelected;
+  paintBuilding(mesh, matSelected);
   const { name, props, height } = mesh.userData;
   infoTitle.textContent = name;
 
@@ -1587,7 +2068,7 @@ function hideInfoCard() {
   infoCard.classList.add('hidden');
   infoCard.classList.remove('expanded');
   if (selectedMesh) {
-    selectedMesh.material = selectedMesh.userData.baseMat;
+    paintBuilding(selectedMesh, selectedMesh.userData.baseMat);
     selectedMesh = null;
   }
   syncMobileSheetClasses();
@@ -1788,11 +2269,16 @@ function dominantStatus(list) {
   return list.reduce((best, o) => ((STATUS_INFO[o.status]?.prio || 0) > (STATUS_INFO[best]?.prio || 0) ? o.status : best), list[0].status);
 }
 
-// Paredes do bloco tingidas com a cor do status (telhado continua igual)
+// Bloco com obra: paredes bem saturadas na cor do status, leve brilho próprio e telhado tingido
 function statusMaterial(status) {
   if (!statusMaterialCache.has(status)) {
-    const wall = new THREE.Color(0xeeebe4).lerp(new THREE.Color(statusColor(status)), 0.5);
-    statusMaterialCache.set(status, [matRoofPlain, new THREE.MeshStandardMaterial({ color: wall, roughness: 0.8 })]);
+    const c = new THREE.Color(statusColor(status));
+    const wall = new THREE.Color(0xeeebe4).lerp(c, 0.78);
+    const roof = new THREE.Color(0xb4b2ac).lerp(c, 0.45);
+    statusMaterialCache.set(status, [
+      new THREE.MeshStandardMaterial({ color: roof, roughness: 0.9 }),
+      enhanceWallMaterial(new THREE.MeshStandardMaterial({ color: wall, roughness: 0.75, emissive: c, emissiveIntensity: 0.16 }))
+    ]);
   }
   return statusMaterialCache.get(status);
 }
@@ -1883,6 +2369,16 @@ function addObraMarker(anchor, list, status) {
   );
   campusGroup.add(stem);
   sprite.userData.stem = stem;
+
+  // anel pulsante no telhado, onde a haste encosta
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.6, 2.6, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: statusColor(status), transparent: true, opacity: 0.9, depthWrite: false })
+  );
+  ring.position.set(c.x, top + 0.08, c.z);
+  ring.renderOrder = 3;
+  campusGroup.add(ring);
+  sprite.userData.ring = ring;
 }
 
 function applyObrasToMap() {
@@ -1913,7 +2409,7 @@ function applyObrasToMap() {
     const status = dominantStatus(list);
     for (const m of meshes) {
       m.userData.baseMat = statusMaterial(dominantStatus(m.userData.obras));
-      if (m !== selectedMesh && m !== hoveredMesh) m.material = m.userData.baseMat;
+      if (m !== selectedMesh && m !== hoveredMesh) paintBuilding(m, m.userData.baseMat);
     }
     // balão no maior prédio do bloco
     const size = (m) => new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).lengthSq();
@@ -2023,6 +2519,7 @@ function renderObrasPanel() {
         const show = !status || m.userData.obras.some((o) => o.status === status);
         m.visible = show;
         m.userData.stem.visible = show;
+        m.userData.ring.visible = show;
       }
       renderObrasPanel();
     });
@@ -2250,12 +2747,12 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const hits = picked ? [{ object: picked }] : [];
 
   if (hoveredMesh && hoveredMesh !== selectedMesh) {
-    hoveredMesh.material = hoveredMesh.userData.baseMat;
+    paintBuilding(hoveredMesh, hoveredMesh.userData.baseMat);
   }
 
   if (hits.length > 0) {
     hoveredMesh = hits[0].object;
-    if (hoveredMesh !== selectedMesh) hoveredMesh.material = matHighlight;
+    if (hoveredMesh !== selectedMesh) paintBuilding(hoveredMesh, matHighlight);
     tooltip.textContent = hoveredMesh.userData.name;
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY}px`;
@@ -2423,6 +2920,14 @@ function animate() {
     }
   }
   controls.update();
+  updateRoofLabels();
+  const pulse = (performance.now() % 1600) / 1600;
+  for (const m of obraMarkers) {
+    const ring = m.userData.ring;
+    if (!ring || !ring.visible) continue;
+    ring.scale.setScalar(1 + pulse * 1.6);
+    ring.material.opacity = 0.9 * (1 - pulse);
+  }
   renderer.render(scene, camera);
 }
 
