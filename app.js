@@ -2819,7 +2819,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   const picked = pickBuilding();
-  if (picked) selectBuilding(picked);
+  if (picked) focusOnBuilding(picked);
   else {
     hideInfoCard();
     if (isMobileLayout()) setObrasPanelOpen(false);
