@@ -1,0 +1,16 @@
+{
+  "sede": {
+    "file": "./mapas/texturas/sede_streets.png",
+    "north": -7.209900314368778,
+    "south": -7.218074835237043,
+    "west": -35.914306640625,
+    "east": -35.9033203125
+  },
+  "ccbs": {
+    "file": "./mapas/texturas/ccbs_streets.png",
+    "north": -7.209900314368778,
+    "south": -7.213987593255963,
+    "west": -35.921173095703125,
+    "east": -35.915679931640625
+  }
+}

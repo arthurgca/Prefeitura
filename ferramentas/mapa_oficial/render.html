@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><style>html,body{margin:0;overflow:hidden;background:#fff}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script type="module">
+import * as pdfWorker from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+globalThis.pdfjsWorker = pdfWorker;
+import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+const scale = parseFloat(new URLSearchParams(location.search).get('s') || '0.4');
+const doc = await pdfjs.getDocument(new URLSearchParams(location.search).get('f') || 'mapa.pdf').promise;
+const page = await doc.getPage(1);
+const vp = page.getViewport({ scale });
+const c = document.getElementById('c'); c.width = vp.width; c.height = vp.height;
+await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+document.title = 'ok';
+</script></body></html>

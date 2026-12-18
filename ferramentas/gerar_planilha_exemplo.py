@@ -1,0 +1,246 @@
+"""Gera a planilha de EXEMPLO dados/obras.xlsx (e fotos de exemplo em dados/fotos/).
+
+A planilha real pode substituir este arquivo mantendo a aba "Obras" e os cabeçalhos.
+Uso: python -I ferramentas/gerar_planilha_exemplo.py   (a partir da pasta do projeto)
+"""
+import ast
+import os
+from datetime import date
+
+from openpyxl import Workbook
+from openpyxl.comments import Comment
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "dados", "obras.xlsx")
+FOTOS = os.path.join(ROOT, "dados", "fotos")
+
+# Legenda oficial (mesma transcrição usada em ferramentas/mapa_oficial/assemble.py)
+src = open(os.path.join(ROOT, "ferramentas", "mapa_oficial", "assemble.py"), encoding="utf-8").read()
+LEG = ast.literal_eval(src.split("LEG = ", 1)[1].split("\nSECTOR_NAME", 1)[0])
+
+STATUS = ["Planejada", "Em andamento", "Paralisada", "Concluída"]
+TIPOS = ["Pintura", "Reforma", "Cobertura", "Elétrica", "Hidráulica", "Climatização", "Acessibilidade",
+         "Impermeabilização", "Esquadrias", "Piso", "Outro"]
+
+HEADERS = [
+    ("ID", 12, "Identificador único da obra. Exemplos usam o prefixo EX-."),
+    ("Setor", 7, "Setor do bloco no mapa oficial: A, B, C ou E (esportivo)."),
+    ("Nº no mapa", 10, "Número do marcador do bloco no mapa oficial (ex.: 1 para A01 - Reitoria)."),
+    ("Bloco (nome oficial)", 34, "Preenchido automaticamente pela aba Blocos. Não editar."),
+    ("Serviço", 30, "Título curto do serviço (aparece no marcador do mapa)."),
+    ("Tipo", 16, "Categoria do serviço (lista)."),
+    ("Status", 14, "Planejada, Em andamento, Paralisada ou Concluída (lista)."),
+    ("% concluído", 12, "Percentual executado, de 0% a 100%."),
+    ("Início", 12, "Data de início (ou prevista)."),
+    ("Previsão de término", 14, "Data prevista para conclusão."),
+    ("Conclusão", 12, "Data real de conclusão (só quando concluída)."),
+    ("Responsável (fiscal)", 22, "Servidor responsável pela fiscalização."),
+    ("Empresa", 24, "Empresa contratada ou 'Equipe própria (PU)'."),
+    ("Contrato/Processo", 18, "Número do contrato ou processo."),
+    ("Valor (R$)", 14, "Valor da obra em reais."),
+    ("Descrição", 46, "Descrição do serviço."),
+    ("Fotos", 46, "Caminhos ou links das fotos, separados por ponto e vírgula (;). Ex.: dados/fotos/EX-001-1.jpg"),
+    ("Última atualização", 14, "Data em que esta linha foi atualizada."),
+    ("Observações", 34, "Observações livres."),
+]
+
+# Linhas de EXEMPLO (fictícias): setor, nº, serviço, tipo, status, %, início, previsão, conclusão,
+# fiscal, empresa, contrato, valor, descrição, nº de fotos, atualização, observações
+ROWS = [
+    ("A", 1, "Pintura externa da fachada", "Pintura", "Em andamento", 0.65, date(2026, 10, 5), date(2027, 1, 30), None,
+     "Fiscal Exemplo 1", "Construtora Exemplo Ltda.", "CT 000/2026", 185000,
+     "Lixamento, tratamento de fissuras e pintura acrílica das quatro fachadas, incluindo o letreiro.", 3,
+     date(2026, 12, 15), "Fachada sul concluída; iniciando a norte."),
+    ("A", 1, "Troca de esquadrias do térreo", "Esquadrias", "Planejada", 0, date(2027, 2, 10), date(2027, 5, 30), None,
+     "Fiscal Exemplo 1", "", "PROC 0000/2026", 96000,
+     "Substituição das janelas de ferro do térreo por alumínio com vidro laminado.", 0,
+     date(2026, 12, 10), "Aguardando licitação."),
+    ("A", 1, "Rampa de acesso da entrada principal", "Acessibilidade", "Concluída", 1, date(2026, 4, 6), date(2026, 5, 29), date(2026, 5, 22),
+     "Fiscal Exemplo 4", "Equipe própria (PU)", "OS 0002/2026", 18500,
+     "Rampa com corrimão duplo e piso tátil na entrada principal da Reitoria.", 1,
+     date(2026, 5, 22), ""),
+    ("A", 19, "Substituição da cobertura", "Cobertura", "Em andamento", 0.30, date(2026, 11, 3), date(2027, 3, 15), None,
+     "Fiscal Exemplo 2", "Coberturas Exemplo S.A.", "CT 001/2026", 420000,
+     "Troca das telhas de fibrocimento por telha termoacústica e revisão das calhas.", 2,
+     date(2026, 12, 12), "Acervo da ala leste protegido com lonas."),
+    ("A", 19, "Climatização da sala de leitura", "Climatização", "Planejada", 0, date(2027, 4, 1), date(2027, 6, 30), None,
+     "Fiscal Exemplo 3", "", "PROC 0002/2026", 135000,
+     "Instalação de sistema de ar-condicionado na sala de leitura do térreo.", 0,
+     date(2026, 12, 8), "Depende da conclusão da cobertura."),
+    ("A", 19, "Pintura interna do acervo", "Pintura", "Concluída", 1, date(2026, 3, 9), date(2026, 5, 15), date(2026, 5, 8),
+     "Fiscal Exemplo 2", "Equipe própria (PU)", "OS 0003/2026", 22000,
+     "Pintura das paredes e tetos das salas do acervo.", 1,
+     date(2026, 5, 8), ""),
+    ("A", 2, "Revisão das instalações elétricas", "Elétrica", "Em andamento", 0.80, date(2026, 8, 18), date(2026, 12, 20), None,
+     "Fiscal Exemplo 3", "Equipe própria (PU)", "OS 0000/2026", 38000,
+     "Troca de quadros de distribuição, disjuntores e cabeamento do 1º pavimento.", 2,
+     date(2026, 12, 16), ""),
+    ("A", 6, "Impermeabilização da laje", "Impermeabilização", "Concluída", 1, date(2026, 6, 2), date(2026, 8, 31), date(2026, 8, 25),
+     "Fiscal Exemplo 2", "Impermeabilizações Exemplo ME", "CT 002/2026", 74500,
+     "Manta asfáltica sobre a laje da cozinha e do refeitório.", 2,
+     date(2026, 8, 25), "Teste de estanqueidade aprovado."),
+    ("B", 4, "Adequação de banheiros (acessibilidade)", "Acessibilidade", "Planejada", 0, date(2027, 3, 1), date(2027, 7, 31), None,
+     "Fiscal Exemplo 4", "", "PROC 0001/2026", 152000,
+     "Banheiros acessíveis no térreo e rampas nas entradas laterais.", 0,
+     date(2026, 12, 1), "Projeto executivo em revisão."),
+    ("C", 8, "Climatização das salas de aula", "Climatização", "Paralisada", 0.45, date(2026, 7, 14), date(2026, 11, 30), None,
+     "Fiscal Exemplo 3", "Climatização Exemplo Ltda.", "CT 003/2026", 210000,
+     "Instalação de aparelhos split e adequação da rede elétrica das salas.", 1,
+     date(2026, 12, 5), "Paralisada aguardando aumento de carga da subestação."),
+    ("C", 8, "Troca do forro das salas", "Reforma", "Em andamento", 0.50, date(2026, 10, 19), date(2027, 1, 29), None,
+     "Fiscal Exemplo 4", "Construtora Exemplo Ltda.", "CT 004/2026", 64000,
+     "Substituição do forro de gesso danificado por forro mineral nas salas do 1º pavimento.", 2,
+     date(2026, 12, 11), ""),
+    ("C", 16, "Recuperação do piso dos corredores", "Piso", "Em andamento", 0.15, date(2026, 12, 1), date(2027, 2, 28), None,
+     "Fiscal Exemplo 4", "Equipe própria (PU)", "OS 0001/2026", 27000,
+     "Substituição do piso cerâmico danificado nos corredores do térreo.", 1,
+     date(2026, 12, 14), ""),
+]
+
+STATUS_COLORS = {"Planejada": "#3b82f6", "Em andamento": "#f59e0b", "Paralisada": "#ef4444", "Concluída": "#22c55e"}
+
+
+def foto_exemplo(path, obra_id, servico, idx, total, status):
+    """Imagem neutra marcada como FOTO DE EXEMPLO (não é foto real)."""
+    W, H = 960, 640
+    img = Image.new("RGB", (W, H), "#e5e7eb")
+    d = ImageDraw.Draw(img)
+    for i in range(0, W + H, 40):  # listras diagonais discretas
+        d.line([(i, 0), (i - H, H)], fill="#d6d9de", width=14)
+    d.rectangle([0, 0, W, 90], fill=STATUS_COLORS.get(status, "#64748b"))
+    try:
+        f_big = ImageFont.truetype("arialbd.ttf", 54)
+        f_mid = ImageFont.truetype("arial.ttf", 34)
+    except OSError:
+        f_big = f_mid = ImageFont.load_default()
+    d.text((30, 18), "FOTO DE EXEMPLO", fill="white", font=f_big)
+    d.text((30, 250), f"{obra_id} — {servico}", fill="#111827", font=f_mid)
+    d.text((30, 310), f"Foto {idx} de {total} · substitua pela foto real da obra", fill="#374151", font=f_mid)
+    img.save(path, quality=85)
+
+
+def main():
+    os.makedirs(FOTOS, exist_ok=True)
+    wb = Workbook()
+    arial = Font(name="Arial", size=10)
+    bold_white = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    head_fill = PatternFill("solid", fgColor="1F3A5F")
+    input_fill = PatternFill("solid", fgColor="FFF9DB")
+    formula_font = Font(name="Arial", size=10, color="000000")
+    thin = Side(style="thin", color="D0D7DE")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    # ---------- Aba Blocos (referência oficial) ----------
+    wsB = wb.create_sheet("Blocos")
+    wsB.append(["Ref", "Setor", "Nº no mapa", "Nome oficial"])
+    for sec, names in LEG.items():
+        for i, n in enumerate(names, start=1):
+            wsB.append([f"{sec}{i:02d}", sec, i, n])
+    for c in wsB[1]:
+        c.font = bold_white; c.fill = head_fill
+    for row in wsB.iter_rows(min_row=2):
+        for c in row:
+            c.font = arial
+    for col, w in zip("ABCD", (8, 7, 11, 70)):
+        wsB.column_dimensions[col].width = w
+    wsB.freeze_panes = "A2"
+    last_bloco = wsB.max_row
+
+    # ---------- Aba Obras ----------
+    ws = wb.active
+    ws.title = "Obras"
+    ws.append([h for h, _, _ in HEADERS])
+    for j, (h, w, note) in enumerate(HEADERS, start=1):
+        c = ws.cell(row=1, column=j)
+        c.font = bold_white; c.fill = head_fill
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.comment = Comment(note, "Prefeitura Universitária")
+        ws.column_dimensions[get_column_letter(j)].width = w
+    ws.row_dimensions[1].height = 32
+
+    for k, r in enumerate(ROWS, start=1):
+        (sec, num, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato, valor, desc, nfotos, atual, obs) = r
+        obra_id = f"EX-{k:03d}"
+        fotos = []
+        for i in range(1, nfotos + 1):
+            rel = f"dados/fotos/{obra_id}-{i}.jpg"
+            foto_exemplo(os.path.join(ROOT, rel), obra_id, serv, i, nfotos, status)
+            fotos.append(rel)
+        row = ws.max_row + 1
+        ws.append([obra_id, sec, num, None, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato,
+                   valor, desc, "; ".join(fotos), atual, obs])
+        ws.cell(row=row, column=4).value = (
+            f'=IFERROR(INDEX(Blocos!$D$2:$D${last_bloco},MATCH(B{row}&TEXT(C{row},"00"),'
+            f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO")')
+
+    n_last = ws.max_row
+    for row in ws.iter_rows(min_row=2, max_row=n_last + 200, max_col=len(HEADERS)):
+        for c in row:
+            c.font = arial
+            c.border = border
+            c.alignment = Alignment(vertical="top", wrap_text=c.column in (5, 16, 17, 19))
+            if c.column != 4:
+                c.fill = input_fill
+            else:
+                c.font = formula_font
+    for r in range(2, n_last + 201):
+        ws.cell(row=r, column=8).number_format = "0%"
+        for col in (9, 10, 11, 18):
+            ws.cell(row=r, column=col).number_format = "DD/MM/YYYY"
+        ws.cell(row=r, column=15).number_format = '"R$" #,##0.00'
+    # Linhas futuras já com a fórmula do nome do bloco
+    for r in range(n_last + 1, n_last + 201):
+        ws.cell(row=r, column=4).value = (
+            f'=IF(B{r}="","",IFERROR(INDEX(Blocos!$D$2:$D${last_bloco},MATCH(B{r}&TEXT(C{r},"00"),'
+            f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO"))')
+
+    end = n_last + 200
+    dv_setor = DataValidation(type="list", formula1='"A,B,C,E"', allow_blank=True)
+    dv_status = DataValidation(type="list", formula1='"' + ",".join(STATUS) + '"', allow_blank=True)
+    dv_tipo = DataValidation(type="list", formula1='"' + ",".join(TIPOS) + '"', allow_blank=True)
+    dv_pct = DataValidation(type="decimal", operator="between", formula1="0", formula2="1", allow_blank=True,
+                            error="Use um percentual entre 0% e 100%.", showErrorMessage=True)
+    for dv, col in ((dv_setor, "B"), (dv_status, "G"), (dv_tipo, "F"), (dv_pct, "H")):
+        ws.add_data_validation(dv)
+        dv.add(f"{col}2:{col}{end}")
+    ws.freeze_panes = "B2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(HEADERS))}{n_last}"
+
+    # ---------- Aba Instruções ----------
+    wsI = wb.create_sheet("Instruções", 1)
+    lines = [
+        ("Planilha de obras — Mapa 3D UFCG (Campus Sede)", True),
+        ("", False),
+        ("ATENÇÃO: as linhas com ID começando em EX- são FICTÍCIAS, apenas para demonstrar o formato.", True),
+        ("Apague-as ao começar a usar a planilha com dados reais.", False),
+        ("", False),
+        ("Como preencher (aba Obras, uma linha por obra):", True),
+        ("• Células em amarelo-claro são para preencher. A coluna 'Bloco (nome oficial)' é automática.", False),
+        ("• Setor + Nº no mapa identificam o bloco, exatamente como no mapa oficial da UFCG (ex.: A + 1 = AA - REITORIA).", False),
+        ("  Consulte a aba Blocos. Se aparecer 'BLOCO NÃO ENCONTRADO', confira o setor e o número.", False),
+        ("• Um bloco pode ter várias obras: use uma linha para cada, repetindo o mesmo Setor e Nº.", False),
+        ("  Nos exemplos: Reitoria (A 1) e Biblioteca Central (A 19) têm 3 obras cada; CAA (C 8) tem 2.", False),
+        ("  No mapa, o bloco fica com a cor da obra mais urgente (Paralisada > Em andamento > Planejada > Concluída)", False),
+        ("  e o cartão do bloco lista todas as obras.", False),
+        ("• Status: Planejada, Em andamento, Paralisada ou Concluída. A cor do bloco no mapa segue o status.", False),
+        ("• % concluído: de 0% a 100%.", False),
+        ("• Fotos: caminhos (ex.: dados/fotos/OBRA-1.jpg) ou links públicos, separados por ponto e vírgula.", False),
+        ("• Não renomeie a aba 'Obras' nem os cabeçalhos da linha 1: o mapa lê por esses nomes.", False),
+        ("", False),
+        ("O mapa lê este arquivo em dados/obras.xlsx ao abrir (recarregue a página após salvar).", False),
+    ]
+    for i, (t, b) in enumerate(lines, start=1):
+        c = wsI.cell(row=i, column=1, value=t)
+        c.font = Font(name="Arial", size=12 if i == 1 else 10, bold=b)
+    wsI.column_dimensions["A"].width = 120
+
+    wb.save(OUT)
+    print("salvo:", OUT, "| obras de exemplo:", len(ROWS), "| blocos na referência:", last_bloco - 1)
+
+
+if __name__ == "__main__":
+    main()

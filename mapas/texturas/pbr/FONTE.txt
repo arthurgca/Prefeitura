@@ -1,0 +1,9 @@
+Texturas PBR (cor, relevo/normal, rugosidade) baixadas de ambientCG (https://ambientcg.com),
+licença CC0 1.0 (domínio público) — não exige crédito. Versões 1K-JPG, recomprimidas.
+
+Asphalt033       -> base do entorno urbano (só relevo/rugosidade)
+Road012A         -> asfalto das avenidas
+PavingStones070  -> paralelepípedo (ruas internas, estacionamentos, largo da portaria)
+PavingStones136  -> calçadas
+Grass004         -> gramados, bosques e campos
+Ground037        -> chão do campus (terra com grama) e vegetação rasteira

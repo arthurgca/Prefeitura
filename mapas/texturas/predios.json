@@ -1,0 +1,89 @@
+{
+  "_sobre": [
+    "Fachadas por prédio. Cada prédio do OSM é identificado por 'osm' (ex: way/236765481) ou, na falta, por 'nome' exato.",
+    "'fachada' vale para todas as paredes; 'paredes' sobrescreve por orientação da face externa: N, S, L (leste), O (oeste).",
+    "'altura' (m) sobrescreve a altura estimada pelo OSM.",
+    "Estilos: 'arquivo' (imagem) com 'larguraModulo' em metros (repete ao longo da parede) ou 0 (estica a imagem uma vez na parede inteira);",
+    "'cor' (parede lisa); ou 'tipo': 'neutro' (fachada genérica desenhada pelo código, usada em todo prédio sem foto confirmada).",
+    "Só associe uma foto a um prédio quando tiver certeza de que é ele. Fotos devem ter licença que permita reuso (ex: as suas, CC BY-SA do Wikimedia Commons). Imagens do Google Street View não podem ser usadas."
+  ],
+  "estilos": {
+    "neutro": {
+      "tipo": "neutro",
+      "descricao": "Fachada genérica (sem foto verificada do prédio)."
+    },
+    "bloco_ab_brise": {
+      "arquivo": "./mapas/texturas/predios/bloco_ab_brise.jpg",
+      "larguraModulo": 8.4,
+      "descricao": "Fachada lateral do Bloco AB: brises de concreto, 2 vãos por módulo. Perspectiva corrigida; fios removidos por mediana entre 3 módulos. Largura do módulo calculada pelos pontos de fuga (cabeceira conferida: 10,6 m calculado x 10,5 m no OSM).",
+      "fonte": "https://commons.wikimedia.org/wiki/File:Bloco_AB_da_UFCG.jpg",
+      "autor": "Bruno Coutinho Araújo",
+      "licenca": "CC BY-SA 3.0"
+    },
+    "bloco_ab_mural_oeste": {
+      "arquivo": "./mapas/texturas/predios/bloco_ab_mural_oeste.jpg",
+      "larguraModulo": 0,
+      "descricao": "Cabeceira oeste do Bloco AB com o mural e o painel de flores (voltada para a Praça Mural das Flores no OSM).",
+      "fonte": "https://commons.wikimedia.org/wiki/File:Bloco_AB_da_UFCG.jpg",
+      "autor": "Bruno Coutinho Araújo",
+      "licenca": "CC BY-SA 3.0"
+    },
+    "bloco_ab_parede": {
+      "cor": "#d2cfc8",
+      "descricao": "Parede lisa na cor da cabeceira do Bloco AB (lado leste sem foto)."
+    },
+    "reitoria_sul": {
+      "arquivo": "./mapas/texturas/predios/reitoria_sul.jpg",
+      "larguraModulo": 0,
+      "descricao": "Fachada sul inteira da Reitoria: bloco central com o letreiro (foto) no meio e alas montadas com o módulo da própria fachada. Centralização do bloco de entrada e altura das alas são aproximadas.",
+      "fonte": "https://commons.wikimedia.org/wiki/File:Reitoria_UFCG.jpg",
+      "autor": "Bruno Coutinho Araújo",
+      "licenca": "CC BY-SA 3.0"
+    },
+    "reitoria_modulo": {
+      "arquivo": "./mapas/texturas/predios/reitoria_modulo.jpg",
+      "larguraModulo": 4.56,
+      "descricao": "Um vão da fachada da Reitoria (painel vermelho, venezianas e janelas), sem árvores.",
+      "fonte": "https://commons.wikimedia.org/wiki/File:Reitoria_UFCG.jpg",
+      "autor": "Bruno Coutinho Araújo",
+      "licenca": "CC BY-SA 3.0"
+    },
+    "reitoria_parede": {
+      "cor": "#b4b7b1",
+      "descricao": "Concreto aparente (cabeceiras da Reitoria, sem foto)."
+    },
+    "tijolo_concreto": {
+      "arquivo": "./mapas/texturas/fachada_bloco_ufcg.jpg",
+      "larguraModulo": 11,
+      "descricao": "Tijolo aparente com estrutura de concreto. Prédio real da UFCG, mas a foto não diz qual bloco: associe só quando confirmar.",
+      "fonte": "https://commons.wikimedia.org/wiki/File:Federal_University_of_Campina_Grande_2017_001.jpg",
+      "autor": "Mike Peel (www.mikepeel.net)",
+      "licenca": "CC BY-SA 4.0"
+    },
+    "amarelo_varandas": {
+      "arquivo": "./mapas/texturas/fachada_bloco_amarelo.jpg",
+      "larguraModulo": 11,
+      "descricao": "Bloco amarelo de 4 pavimentos com varandas. Prédio real da UFCG, mas a foto não diz qual bloco: associe só quando confirmar.",
+      "fonte": "https://commons.wikimedia.org/wiki/File:Federal_University_of_Campina_Grande_2017_003.jpg",
+      "autor": "Mike Peel (www.mikepeel.net)",
+      "licenca": "CC BY-SA 4.0"
+    }
+  },
+  "predios": [
+    {
+      "osm": "way/236664128",
+      "nome": "Bloco AA (Reitoria UFCG)",
+      "altura": 9.0,
+      "fachada": "reitoria_modulo",
+      "paredes": { "S": "reitoria_sul", "L": "reitoria_parede", "O": "reitoria_parede" },
+      "notas": "Face sul confirmada como a principal: a norte fica a ~7 m do Bloco AB, e a foto foi tirada de ~30 m com jardim. Face norte usa o mesmo módulo (presumido). Altura medida na foto (~9 m)."
+    },
+    {
+      "osm": "way/236765481",
+      "nome": "Bloco AB (UFCG)",
+      "fachada": "bloco_ab_brise",
+      "paredes": { "O": "bloco_ab_mural_oeste", "L": "bloco_ab_parede" },
+      "notas": "Faces norte e sul presumidas iguais (só a sul aparece na foto). Cabeceira leste sem foto."
+    }
+  ]
+}

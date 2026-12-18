@@ -1,0 +1,815 @@
+{
+ "fonte": "mapas/oficiais/Campina_Grande_Horizontal.pdf (Prefeitura Universitária / UFCG)",
+ "predios": {
+  "way/236664128": [
+   {
+    "setor": "A",
+    "numero": 1,
+    "nome": "AA - REITORIA"
+   }
+  ],
+  "way/236667120": [
+   {
+    "setor": "A",
+    "numero": 19,
+    "nome": "AD - BIBLIOTECA CENTRAL"
+   }
+  ],
+  "way/236668151": [
+   {
+    "setor": "C",
+    "numero": 28,
+    "nome": "CO - LSD"
+   }
+  ],
+  "way/236765481": [
+   {
+    "setor": "A",
+    "numero": 2,
+    "nome": "AB - ADMINISTRATIVO"
+   }
+  ],
+  "way/236765783": [
+   {
+    "setor": "A",
+    "numero": 3,
+    "nome": "AE - GINÁSIO DE ESPORTES"
+   }
+  ],
+  "way/523987159": [
+   {
+    "setor": "A",
+    "numero": 3,
+    "nome": "AE - GINÁSIO DE ESPORTES"
+   }
+  ],
+  "way/236765835": [
+   {
+    "setor": "A",
+    "numero": 6,
+    "nome": "AC - RESTAURANTE UNIVERSITÁRIO"
+   }
+  ],
+  "way/236765945": [
+   {
+    "setor": "A",
+    "numero": 4,
+    "nome": "AL - CENTRO DE EXTENSÃO"
+   }
+  ],
+  "way/236766016": [
+   {
+    "setor": "A",
+    "numero": 10,
+    "nome": "AO - LICITAÇÃO"
+   }
+  ],
+  "way/236766038": [
+   {
+    "setor": "A",
+    "numero": 14,
+    "nome": "AJ - PREFEITURA UNIVERSITÁRIA"
+   }
+  ],
+  "way/236766114": [
+   {
+    "setor": "A",
+    "numero": 16,
+    "nome": "AK - CREDUNI"
+   }
+  ],
+  "way/366856007": [
+   {
+    "setor": "B",
+    "numero": 11,
+    "nome": "BB - CONTROLE ACADÊMICO"
+   }
+  ],
+  "way/366895872": [
+   {
+    "setor": "A",
+    "numero": 7,
+    "nome": "AF - SMART CAMPUS"
+   }
+  ],
+  "way/366895873": [
+   {
+    "setor": "A",
+    "numero": 8,
+    "nome": "AF 1 - CAIXA ECONÔMICA"
+   }
+  ],
+  "way/366895874": [
+   {
+    "setor": "A",
+    "numero": 12,
+    "nome": "AI - BANCO DO BRASIL"
+   }
+  ],
+  "way/521752276": [
+   {
+    "setor": "C",
+    "numero": 24,
+    "nome": "CEEI"
+   }
+  ],
+  "way/521759335": [
+   {
+    "setor": "C",
+    "numero": 23,
+    "nome": "LABORATÓRIOS CEEI"
+   }
+  ],
+  "way/521780381": [
+   {
+    "setor": "C",
+    "numero": 11,
+    "nome": "CL"
+   }
+  ],
+  "way/521781124": [
+   {
+    "setor": "C",
+    "numero": 18,
+    "nome": "CM"
+   }
+  ],
+  "way/521782111": [
+   {
+    "setor": "C",
+    "numero": 22,
+    "nome": "CN"
+   }
+  ],
+  "way/522454211": [
+   {
+    "setor": "C",
+    "numero": 8,
+    "nome": "CAA - CENTRAL DE AULAS"
+   }
+  ],
+  "way/522455039": [
+   {
+    "setor": "C",
+    "numero": 13,
+    "nome": "CD - ESTATÍSTICA"
+   }
+  ],
+  "way/522457334": [
+   {
+    "setor": "C",
+    "numero": 14,
+    "nome": "CD - CENTRAL DE AULAS"
+   }
+  ],
+  "way/522458887": [
+   {
+    "setor": "C",
+    "numero": 9,
+    "nome": "CA - CENTRAL DE AULAS"
+   }
+  ],
+  "way/522460857": [
+   {
+    "setor": "C",
+    "numero": 12,
+    "nome": "CE - CENTRAL TELEFÔNICA"
+   }
+  ],
+  "way/522461272": [
+   {
+    "setor": "C",
+    "numero": 16,
+    "nome": "CB - REENGE - CENTRAL DE AULAS"
+   }
+  ],
+  "way/522461742": [
+   {
+    "setor": "C",
+    "numero": 38,
+    "nome": "CH - LABORATÓRIO DE ELÉTRICA"
+   }
+  ],
+  "way/522461879": [
+   {
+    "setor": "C",
+    "numero": 45,
+    "nome": "LABORATÓRIO DE ELÉTRICA"
+   }
+  ],
+  "way/522462705": [
+   {
+    "setor": "C",
+    "numero": 37,
+    "nome": "CH 1 - LARCA"
+   }
+  ],
+  "way/522463710": [
+   {
+    "setor": "C",
+    "numero": 44,
+    "nome": "EMBEDDED - NOKIA"
+   }
+  ],
+  "way/522464919": [
+   {
+    "setor": "C",
+    "numero": 42,
+    "nome": "LABPETRI"
+   }
+  ],
+  "way/522465718": [
+   {
+    "setor": "C",
+    "numero": 36,
+    "nome": "CP - LAB. DE INFORMÁTICA / AGROAMBIENTAL"
+   }
+  ],
+  "way/672356274": [
+   {
+    "setor": "C",
+    "numero": 36,
+    "nome": "CP - LAB. DE INFORMÁTICA / AGROAMBIENTAL"
+   }
+  ],
+  "way/522466753": [
+   {
+    "setor": "C",
+    "numero": 48,
+    "nome": "MULTIUSUÁRIO"
+   }
+  ],
+  "way/522467752": [
+   {
+    "setor": "C",
+    "numero": 53,
+    "nome": "AGROINDUSTRIAL"
+   }
+  ],
+  "way/522471054": [
+   {
+    "setor": "C",
+    "numero": 30,
+    "nome": "CG - LABORATÓRIO DE ELÉTRICA"
+   }
+  ],
+  "way/522472117": [
+   {
+    "setor": "C",
+    "numero": 29,
+    "nome": "FONTES RENOVÁVEIS"
+   }
+  ],
+  "way/522472763": [
+   {
+    "setor": "C",
+    "numero": 43,
+    "nome": "SISTEMA DE POTÊNCIA"
+   }
+  ],
+  "way/522474936": [
+   {
+    "setor": "C",
+    "numero": 49,
+    "nome": "IECOM"
+   }
+  ],
+  "way/522476389": [
+   {
+    "setor": "C",
+    "numero": 50,
+    "nome": "LABORATÓRIO DE ELÉTRICA"
+   }
+  ],
+  "way/522477208": [
+   {
+    "setor": "C",
+    "numero": 55,
+    "nome": "METROLOGIA"
+   }
+  ],
+  "way/522477681": [
+   {
+    "setor": "C",
+    "numero": 20,
+    "nome": "CS - LABORATÓRIO DE IRRIGAÇÃO E SALINIDADE"
+   }
+  ],
+  "way/522477858": [
+   {
+    "setor": "C",
+    "numero": 19,
+    "nome": "LABDES"
+   }
+  ],
+  "way/522478801": [
+   {
+    "setor": "C",
+    "numero": 21,
+    "nome": "CT - LABORATÓRIO DE ENGENHARIA CIVIL"
+   }
+  ],
+  "way/522479148": [
+   {
+    "setor": "C",
+    "numero": 27,
+    "nome": "CW - ARQUITETURA"
+   }
+  ],
+  "way/522483007": [
+   {
+    "setor": "C",
+    "numero": 35,
+    "nome": "CV - LAB. DE SANEAMENTO"
+   }
+  ],
+  "way/522483190": [
+   {
+    "setor": "C",
+    "numero": 34,
+    "nome": "CV 1 - LABORATÓRIO DE CARACTERIZAÇÃO"
+   }
+  ],
+  "way/522483331": [
+   {
+    "setor": "C",
+    "numero": 33,
+    "nome": "CV 2"
+   }
+  ],
+  "way/522483718": [
+   {
+    "setor": "C",
+    "numero": 40,
+    "nome": "CX - LABORATÓRIO QUÍMICA"
+   },
+   {
+    "setor": "C",
+    "numero": 39,
+    "nome": "CX 1 - MATEMÁTICA"
+   }
+  ],
+  "way/522484455": [
+   {
+    "setor": "C",
+    "numero": 47,
+    "nome": "CY - LABORATÓRIO FÍSICA"
+   }
+  ],
+  "way/522485894": [
+   {
+    "setor": "C",
+    "numero": 52,
+    "nome": "CZ - ENGENHARIA AGRÍCOLA ARMAZENAMENTO E PROCESSAMENTO DE PRODUTOS AGRÍCOLAS"
+   }
+  ],
+  "way/522486631": [
+   {
+    "setor": "C",
+    "numero": 58,
+    "nome": "ENGENHARIA DE ALIMENTOS"
+   }
+  ],
+  "way/522486833": [
+   {
+    "setor": "C",
+    "numero": 57,
+    "nome": "CZ 1 - LAB. DE BENEFICIAMENTO DE SEMENTES"
+   }
+  ],
+  "way/522488777": [
+   {
+    "setor": "C",
+    "numero": 25,
+    "nome": "CF - GRUPOS DE SISTEMAS ELÉTRICOS"
+   }
+  ],
+  "way/522489538": [
+   {
+    "setor": "C",
+    "numero": 1,
+    "nome": "CR - LABORATÓRIO DE HIDRÁULICA"
+   }
+  ],
+  "way/522491005": [
+   {
+    "setor": "C",
+    "numero": 3,
+    "nome": "CQ - DIRETORIA DO CCT"
+   }
+  ],
+  "way/522491319": [
+   {
+    "setor": "C",
+    "numero": 4,
+    "nome": "ESTUFA"
+   }
+  ],
+  "way/522491712": [
+   {
+    "setor": "C",
+    "numero": 5,
+    "nome": "ESTUFA"
+   }
+  ],
+  "way/522491933": [
+   {
+    "setor": "C",
+    "numero": 6,
+    "nome": "RESÍDUOS SÓLIDOS"
+   }
+  ],
+  "way/522492468": [
+   {
+    "setor": "C",
+    "numero": 7,
+    "nome": "CK"
+   }
+  ],
+  "way/522497375": [
+   {
+    "setor": "A",
+    "numero": 15,
+    "nome": "AJ 1 - APOIO"
+   }
+  ],
+  "way/522497983": [
+   {
+    "setor": "A",
+    "numero": 5,
+    "nome": "AL 1 - CENTRO DE EVENTOS ROSA TÂNIA"
+   }
+  ],
+  "way/522499319": [
+   {
+    "setor": "A",
+    "numero": 9,
+    "nome": "AG - ENGENHARIA (PU)"
+   }
+  ],
+  "way/523629144": [
+   {
+    "setor": "B",
+    "numero": 5,
+    "nome": "BC 1 - AMBIENTE DE PROFESSOR CH"
+   }
+  ],
+  "way/523629145": [
+   {
+    "setor": "B",
+    "numero": 16,
+    "nome": "BG - CENTRAL DE AULAS"
+   }
+  ],
+  "way/523629146": [
+   {
+    "setor": "B",
+    "numero": 12,
+    "nome": "BD - CENTRAL DE AULAS"
+   }
+  ],
+  "way/523629147": [
+   {
+    "setor": "B",
+    "numero": 13,
+    "nome": "BV - SINTESP - PB"
+   }
+  ],
+  "way/523629148": [
+   {
+    "setor": "B",
+    "numero": 3,
+    "nome": "BA - CENTRO DE HUMANIDADES"
+   }
+  ],
+  "way/523629149": [
+   {
+    "setor": "B",
+    "numero": 3,
+    "nome": "BA - CENTRO DE HUMANIDADES"
+   }
+  ],
+  "way/523629150": [
+   {
+    "setor": "B",
+    "numero": 2,
+    "nome": "BA - DART"
+   }
+  ],
+  "way/672358241": [
+   {
+    "setor": "B",
+    "numero": 2,
+    "nome": "BA - DART"
+   }
+  ],
+  "way/523629151": [
+   {
+    "setor": "B",
+    "numero": 1,
+    "nome": "BA - CENTRAL DE LÍNGUAS"
+   }
+  ],
+  "way/523638453": [
+   {
+    "setor": "B",
+    "numero": 36,
+    "nome": "BU - HIDRÁULICA"
+   }
+  ],
+  "way/523638456": [
+   {
+    "setor": "B",
+    "numero": 34,
+    "nome": "BT - ECOLOGIA"
+   }
+  ],
+  "way/523638458": [
+   {
+    "setor": "B",
+    "numero": 31,
+    "nome": "BS - MINERALOGIA"
+   }
+  ],
+  "way/523638459": [
+   {
+    "setor": "B",
+    "numero": 30,
+    "nome": "BR - LABORATÓRIO DE MÁQUINAS/MOTORES"
+   }
+  ],
+  "way/523638461": [
+   {
+    "setor": "B",
+    "numero": 25,
+    "nome": "BQ - PRÓ REITORIAS"
+   }
+  ],
+  "way/523638462": [
+   {
+    "setor": "B",
+    "numero": 20,
+    "nome": "BP - ATECEL"
+   }
+  ],
+  "way/523638464": [
+   {
+    "setor": "B",
+    "numero": 21,
+    "nome": "BK 1 - ENGENHARIA DE PRODUÇÃO"
+   }
+  ],
+  "way/523638465": [
+   {
+    "setor": "B",
+    "numero": 22,
+    "nome": "BK - ESPAÇO DE ENSAIOS"
+   }
+  ],
+  "way/523638467": [
+   {
+    "setor": "B",
+    "numero": 26,
+    "nome": "BL - OFICINAS MECÂNICAS"
+   }
+  ],
+  "way/523638468": [
+   {
+    "setor": "B",
+    "numero": 27,
+    "nome": "BM - ALMOXARIFADO"
+   }
+  ],
+  "way/523638470": [
+   {
+    "setor": "B",
+    "numero": 32,
+    "nome": "BN - ENGENHARIA ELÉTRICA"
+   }
+  ],
+  "way/523638471": [
+   {
+    "setor": "B",
+    "numero": 35,
+    "nome": "BO - UNIDADE ACADÊMICA DE DESIGN"
+   }
+  ],
+  "way/523638473": [
+   {
+    "setor": "B",
+    "numero": 37,
+    "nome": "DESIGN (ANEXO)"
+   }
+  ],
+  "way/523638474": [
+   {
+    "setor": "B",
+    "numero": 24,
+    "nome": "BH - HISTÓRIA E GEOGRAFIA"
+   }
+  ],
+  "way/523638476": [
+   {
+    "setor": "B",
+    "numero": 29,
+    "nome": "BX - LABORATÓRIO DE CRUSTÁCEOS"
+   }
+  ],
+  "way/523638477": [
+   {
+    "setor": "B",
+    "numero": 28,
+    "nome": "BI - LABORATÓRIO DE SOLOS"
+   }
+  ],
+  "way/523638478": [
+   {
+    "setor": "B",
+    "numero": 23,
+    "nome": "BJ - ENGENHARIA MECÂNICA"
+   }
+  ],
+  "way/523638483": [
+   {
+    "setor": "B",
+    "numero": 18,
+    "nome": "BZ - CENTRAL DE AULAS"
+   }
+  ],
+  "way/523638484": [
+   {
+    "setor": "B",
+    "numero": 14,
+    "nome": "BW 1 - LAM - ANÁLISE MINERAIS"
+   }
+  ],
+  "way/523638487": [
+   {
+    "setor": "B",
+    "numero": 19,
+    "nome": "LABINF"
+   }
+  ],
+  "way/523638488": [
+   {
+    "setor": "B",
+    "numero": 15,
+    "nome": "BF - CENTRO GEMOLÓGICO DO NORDESTE"
+   }
+  ],
+  "way/523638490": [
+   {
+    "setor": "B",
+    "numero": 10,
+    "nome": "BF 2 - MINERALOGIA"
+   }
+  ],
+  "way/523638491": [
+   {
+    "setor": "B",
+    "numero": 9,
+    "nome": "MUSEU DO SEMIÁRIDO"
+   }
+  ],
+  "way/523638505": [
+   {
+    "setor": "B",
+    "numero": 9,
+    "nome": "MUSEU DO SEMIÁRIDO"
+   }
+  ],
+  "way/523638493": [
+   {
+    "setor": "B",
+    "numero": 7,
+    "nome": "BF 1 - UNIDADE ACADÊMICA DE MÚSICA"
+   }
+  ],
+  "way/523638494": [
+   {
+    "setor": "B",
+    "numero": 8,
+    "nome": "BE - CRECHE PRÉ - ESCOLA"
+   }
+  ],
+  "way/523638496": [
+   {
+    "setor": "B",
+    "numero": 8,
+    "nome": "BE - CRECHE PRÉ - ESCOLA"
+   }
+  ],
+  "way/523638497": [
+   {
+    "setor": "B",
+    "numero": 8,
+    "nome": "BE - CRECHE PRÉ - ESCOLA"
+   }
+  ],
+  "way/523638499": [
+   {
+    "setor": "B",
+    "numero": 8,
+    "nome": "BE - CRECHE PRÉ - ESCOLA"
+   }
+  ],
+  "way/523638500": [
+   {
+    "setor": "B",
+    "numero": 8,
+    "nome": "BE - CRECHE PRÉ - ESCOLA"
+   }
+  ],
+  "way/523638503": [
+   {
+    "setor": "B",
+    "numero": 8,
+    "nome": "BE - CRECHE PRÉ - ESCOLA"
+   }
+  ],
+  "way/524312145": [
+   {
+    "setor": "B",
+    "numero": 17,
+    "nome": "BV 1 - AUDF-CG"
+   }
+  ],
+  "way/524653896": [
+   {
+    "setor": "A",
+    "numero": 13,
+    "nome": "AH - POSTO MÉDICO"
+   }
+  ],
+  "way/524653897": [
+   {
+    "setor": "C",
+    "numero": 10,
+    "nome": "CA 1 - PETRÓLEO"
+   }
+  ],
+  "way/524653898": [
+   {
+    "setor": "C",
+    "numero": 2,
+    "nome": "ESTUFA"
+   }
+  ],
+  "way/672356275": [
+   {
+    "setor": "C",
+    "numero": 41,
+    "nome": "IQUANTA"
+   }
+  ],
+  "way/672484176": [
+   {
+    "setor": "C",
+    "numero": 54,
+    "nome": "CERNE"
+   }
+  ],
+  "way/1561459019": [
+   {
+    "setor": "C",
+    "numero": 26,
+    "nome": "CW 2 - QUÍMICA"
+   }
+  ],
+  "way/522484295": [
+   {
+    "setor": "C",
+    "numero": 46,
+    "nome": "CY 1 - FÍSICA"
+   }
+  ],
+  "way/522488856": [
+   {
+    "setor": "C",
+    "numero": 32,
+    "nome": "APOIO"
+   }
+  ],
+  "way/522494214": [
+   {
+    "setor": "A",
+    "numero": 18,
+    "nome": "SIASS"
+   }
+  ],
+  "way/522497090": [
+   {
+    "setor": "A",
+    "numero": 17,
+    "nome": "ARQUIVO SETORIAL"
+   }
+  ],
+  "way/269975155": [
+   {
+    "setor": "B",
+    "numero": 4,
+    "nome": "BC - CENTRAL DE AULAS"
+   }
+  ]
+ }
+}
