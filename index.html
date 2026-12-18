@@ -19,6 +19,8 @@
 <body>
   <div id="canvas-container"></div>
 
+  <div id="search-backdrop" class="search-backdrop hidden" aria-hidden="true"></div>
+
   <header class="hud-panel top-left">
     <div class="header-top">
       <div class="title-row">
@@ -27,32 +29,53 @@
       </div>
 
       <div class="controls-row">
-        <button id="btn-obras-mobile" class="mobile-only" title="Ver lista de obras">Obras</button>
         <button id="btn-reset" title="Resetar câmera">Resetar</button>
       </div>
     </div>
 
     <div class="search-box">
+      <span class="search-icon mobile-only" aria-hidden="true">⌕</span>
       <input id="search-input" type="search" enterkeyhint="search" placeholder="Buscar bloco (ex: AA, Biblioteca, BC)..." autocomplete="off" />
+      <button id="search-clear" class="search-clear hidden" type="button" aria-label="Limpar busca">×</button>
       <ul id="search-results" class="search-results hidden"></ul>
     </div>
 
     <div id="stats" class="stats">Carregando mapa...</div>
   </header>
 
-  <aside id="info-card" class="hud-panel bottom-left hidden">
-    <div class="sheet-handle mobile-only" aria-hidden="true"></div>
-    <button id="info-close" class="close-btn" aria-label="Fechar">×</button>
-    <h2 id="info-title">Bloco</h2>
-    <p id="info-meta" class="info-meta"></p>
-    <section id="info-obras" class="info-obras hidden"></section>
+  <!-- Ações flutuantes compactas no mobile (deixam ~85% do mapa livre) -->
+  <button id="btn-reset-mobile" class="fab-btn mobile-only" type="button" title="Centralizar mapa" aria-label="Centralizar mapa">⌖</button>
+
+  <button id="btn-obras-mobile" class="mobile-dock-pill mobile-only" type="button" aria-label="Abrir lista de obras">
+    <span class="dock-dot" aria-hidden="true"></span>
+    <span id="btn-obras-label">Obras</span>
+    <span class="dock-chevron" aria-hidden="true">⌃</span>
+  </button>
+
+  <aside id="info-card" class="hud-panel bottom-left sheet hidden" data-sheet="info">
+    <div class="sheet-drag-zone">
+      <div class="sheet-handle mobile-only" aria-hidden="true"></div>
+      <div class="sheet-head-row">
+        <h2 id="info-title">Bloco</h2>
+        <button id="info-close" class="close-btn" type="button" aria-label="Fechar">×</button>
+      </div>
+    </div>
+    <div class="sheet-scroll">
+      <p id="info-meta" class="info-meta"></p>
+      <section id="info-obras" class="info-obras hidden"></section>
+    </div>
   </aside>
 
-  <aside id="obras-panel" class="hud-panel top-right collapsed">
-    <div class="sheet-handle mobile-only" aria-hidden="true"></div>
-    <div class="panel-head">
-      <h2>Obras nos blocos</h2>
-      <button id="obras-toggle" class="close-btn" aria-label="Alternar painel de obras">×</button>
+  <aside id="obras-panel" class="hud-panel top-right sheet collapsed" data-sheet="obras">
+    <div class="sheet-drag-zone">
+      <div class="sheet-handle mobile-only" aria-hidden="true"></div>
+      <div class="panel-head">
+        <div class="panel-head-titles">
+          <h2>Obras nos blocos</h2>
+          <span class="panel-sub mobile-only">Prefeitura Universitária - UFCG</span>
+        </div>
+        <button id="obras-toggle" class="close-btn" type="button" aria-label="Alternar painel de obras">×</button>
+      </div>
     </div>
     <div class="panel-body">
       <div id="obras-filters" class="status-filters"></div>
@@ -62,13 +85,13 @@
   </aside>
 
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-label="Fotos da obra">
-    <button id="lb-close" class="lb-btn lb-close" aria-label="Fechar">×</button>
-    <button id="lb-prev" class="lb-btn lb-prev" aria-label="Anterior">‹</button>
+    <button id="lb-close" class="lb-btn lb-close" type="button" aria-label="Fechar">×</button>
+    <button id="lb-prev" class="lb-btn lb-prev" type="button" aria-label="Anterior">‹</button>
     <figure>
       <img id="lb-img" alt="" />
       <figcaption id="lb-caption"></figcaption>
     </figure>
-    <button id="lb-next" class="lb-btn lb-next" aria-label="Próxima">›</button>
+    <button id="lb-next" class="lb-btn lb-next" type="button" aria-label="Próxima">›</button>
   </div>
 
   <div id="tooltip" class="tooltip hidden"></div>

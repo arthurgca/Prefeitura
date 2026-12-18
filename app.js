@@ -1546,16 +1546,22 @@ function selectBuilding(mesh) {
   if (official) lines.push('Fonte do nome: mapa oficial da UFCG (Prefeitura Universitária)');
   infoMeta.textContent = lines.join('\n');
   renderObrasInCard(mesh);
-  if (isMobileLayout()) setObrasPanelOpen(false);
+  if (isMobileLayout()) {
+    setObrasPanelOpen(false);
+    infoCard.classList.remove('expanded');
+  }
   infoCard.classList.remove('hidden');
+  syncMobileSheetClasses();
 }
 
 function hideInfoCard() {
   infoCard.classList.add('hidden');
+  infoCard.classList.remove('expanded');
   if (selectedMesh) {
     selectedMesh.material = selectedMesh.userData.baseMat;
     selectedMesh = null;
   }
+  syncMobileSheetClasses();
 }
 
 
@@ -2009,26 +2015,118 @@ function renderObrasPanel() {
   }
   source.textContent = parts.join('\n');
 
-  const mobileObrasBtn = document.getElementById('btn-obras-mobile');
-  if (mobileObrasBtn) {
-    mobileObrasBtn.textContent = obras.length ? `Obras (${obras.length})` : 'Obras';
+  const mobileObrasLabel = document.getElementById('btn-obras-label');
+  if (mobileObrasLabel) {
+    mobileObrasLabel.textContent = obras.length ? `Obras (${obras.length})` : 'Obras';
   }
 }
 
 const obrasPanel = document.getElementById('obras-panel');
 const obrasToggleBtn = document.getElementById('obras-toggle');
 const mobileObrasBtn = document.getElementById('btn-obras-mobile');
+const searchBackdrop = document.getElementById('search-backdrop');
+
+function syncMobileSheetClasses() {
+  if (isDesktopLayout()) {
+    document.body.classList.remove('sheet-open', 'sheet-expanded');
+    return;
+  }
+  const infoOpen = !infoCard.classList.contains('hidden');
+  const obrasOpen = !obrasPanel.classList.contains('collapsed');
+  const anyOpen = infoOpen || obrasOpen;
+  const anyExpanded = (infoOpen && infoCard.classList.contains('expanded'))
+    || (obrasOpen && obrasPanel.classList.contains('expanded'));
+  document.body.classList.toggle('sheet-open', anyOpen);
+  document.body.classList.toggle('sheet-expanded', anyExpanded);
+}
 
 function setObrasPanelOpen(open) {
   obrasPanel.classList.toggle('collapsed', !open);
+  if (!open) obrasPanel.classList.remove('expanded');
   obrasToggleBtn.textContent = open ? (isMobileLayout() ? '×' : '–') : '+';
   if (mobileObrasBtn) mobileObrasBtn.classList.toggle('active', open);
   if (open && isMobileLayout()) {
     hideInfoCard();
-    searchResults.classList.add('hidden');
-    searchInput.blur();
+    closeMobileSearch();
   }
+  syncMobileSheetClasses();
 }
+
+// Gesto de arrastar (drag-to-expand / drag-to-dismiss) nos bottom sheets no mobile
+function setupSheetDrag(sheetEl, onClose) {
+  const dragZone = sheetEl.querySelector('.sheet-drag-zone');
+  if (!dragZone) return;
+
+  let startY = 0;
+  let startHeight = 0;
+  let dragging = false;
+  let moved = false;
+
+  dragZone.addEventListener('pointerdown', (e) => {
+    if (isDesktopLayout()) return;
+    if (e.target.closest('button')) return;
+    dragging = true;
+    moved = false;
+    startY = e.clientY;
+    startHeight = sheetEl.getBoundingClientRect().height;
+    sheetEl.classList.add('dragging');
+    try { dragZone.setPointerCapture(e.pointerId); } catch {}
+  });
+
+  dragZone.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 6) moved = true;
+    if (!moved) return;
+
+    const vh = window.innerHeight;
+    const nextH = startHeight - dy;
+    if (nextH < vh * 0.30) {
+      // Puxando abaixo do mínimo: desliza para baixo para dar feedback de fechamento
+      const drop = Math.max(0, vh * 0.30 - nextH);
+      sheetEl.style.height = `${Math.round(vh * 0.30)}px`;
+      sheetEl.style.transform = `translateY(${Math.round(drop)}px)`;
+    } else {
+      const clamped = Math.min(vh * 0.88, nextH);
+      sheetEl.style.height = `${Math.round(clamped)}px`;
+      sheetEl.style.transform = '';
+    }
+  });
+
+  function finishDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    sheetEl.classList.remove('dragging');
+    const dy = e ? e.clientY - startY : 0;
+    const finalH = sheetEl.getBoundingClientRect().height;
+    sheetEl.style.height = '';
+    sheetEl.style.transform = '';
+
+    if (!moved) {
+      // Toque simples na alça alterna meia-altura <-> expandido
+      sheetEl.classList.toggle('expanded');
+      syncMobileSheetClasses();
+      return;
+    }
+
+    const vh = window.innerHeight;
+    if (dy > 110 || finalH < vh * 0.27) {
+      onClose();
+    } else if (dy < -60 || finalH > vh * 0.64) {
+      sheetEl.classList.add('expanded');
+      syncMobileSheetClasses();
+    } else {
+      sheetEl.classList.remove('expanded');
+      syncMobileSheetClasses();
+    }
+  }
+
+  dragZone.addEventListener('pointerup', finishDrag);
+  dragZone.addEventListener('pointercancel', finishDrag);
+}
+
+setupSheetDrag(obrasPanel, () => setObrasPanelOpen(false));
+setupSheetDrag(infoCard, hideInfoCard);
 
 obrasToggleBtn.addEventListener('click', () => {
   setObrasPanelOpen(obrasPanel.classList.contains('collapsed'));
@@ -2036,7 +2134,8 @@ obrasToggleBtn.addEventListener('click', () => {
 
 if (mobileObrasBtn) {
   mobileObrasBtn.addEventListener('click', () => {
-    setObrasPanelOpen(obrasPanel.classList.contains('collapsed'));
+    obrasPanel.classList.remove('expanded');
+    setObrasPanelOpen(true);
   });
 }
 
@@ -2045,6 +2144,7 @@ setObrasPanelOpen(isDesktopLayout());
 
 desktopMq.addEventListener('change', (e) => {
   setObrasPanelOpen(e.matches);
+  syncMobileSheetClasses();
 });
 
 // --- Galeria de fotos (tela cheia) ---
@@ -2137,9 +2237,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (activePointers.size > 1) wasMultiTouch = true;
   pointerDownPos = { x: e.clientX, y: e.clientY };
   cameraTargetAnim = null;
-  if (document.activeElement === searchInput) {
-    searchInput.blur();
-    searchResults.classList.add('hidden');
+  if (document.activeElement === searchInput || document.body.classList.contains('search-open')) {
+    closeMobileSearch();
   }
 });
 
@@ -2171,12 +2270,53 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 // --- UI: busca e reset ---
 
 document.getElementById('btn-reset').addEventListener('click', resetCamera);
+const mobileResetBtn = document.getElementById('btn-reset-mobile');
+if (mobileResetBtn) mobileResetBtn.addEventListener('click', resetCamera);
 document.getElementById('info-close').addEventListener('click', hideInfoCard);
 
 const searchInput = document.getElementById('search-input');
 const searchResults = document.getElementById('search-results');
+const searchClearBtn = document.getElementById('search-clear');
+
+function closeMobileSearch() {
+  document.body.classList.remove('search-open');
+  if (searchBackdrop) searchBackdrop.classList.add('hidden');
+  searchResults.classList.add('hidden');
+  searchInput.blur();
+}
+
+function updateSearchClearBtn() {
+  if (!searchClearBtn) return;
+  const hasValue = searchInput.value.trim().length > 0;
+  const isOpen = document.body.classList.contains('search-open');
+  searchClearBtn.classList.toggle('hidden', !(hasValue || (isOpen && isMobileLayout())));
+}
+
+searchInput.addEventListener('focus', () => {
+  if (isMobileLayout()) {
+    setObrasPanelOpen(false);
+    hideInfoCard();
+    document.body.classList.add('search-open');
+    if (searchBackdrop) searchBackdrop.classList.remove('hidden');
+  }
+  updateSearchClearBtn();
+});
+
+if (searchBackdrop) {
+  searchBackdrop.addEventListener('click', closeMobileSearch);
+}
+
+if (searchClearBtn) {
+  searchClearBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    searchResults.innerHTML = '';
+    closeMobileSearch();
+    updateSearchClearBtn();
+  });
+}
 
 searchInput.addEventListener('input', () => {
+  updateSearchClearBtn();
   const q = searchInput.value.trim().toLowerCase();
   searchResults.innerHTML = '';
   if (!q) {
@@ -2205,9 +2345,9 @@ searchInput.addEventListener('input', () => {
     li.textContent = mesh.userData.name;
     li.addEventListener('click', () => {
       focusOnBuilding(mesh);
-      searchResults.classList.add('hidden');
       searchInput.value = mesh.userData.name;
-      searchInput.blur();
+      closeMobileSearch();
+      updateSearchClearBtn();
     });
     searchResults.appendChild(li);
   });
