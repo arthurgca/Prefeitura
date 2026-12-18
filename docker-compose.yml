@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: obras-pu-ufcg:latest
+    pull_policy: build
     container_name: obras-pu-ufcg
     restart: unless-stopped
     ports:

@@ -60,6 +60,8 @@ Acesse: **http://localhost:8080** (healthcheck em `http://localhost:8080/healthz
    - `SHEETS_CACHE_SECONDS` (ex.: `30` ou `60`)
 5. Clique em **Deploy the stack**.
 
+> A imagem é construída localmente a partir do `Dockerfile` (`pull_policy: build` no compose), então não existe imagem para baixar de um registry. Ao atualizar a stack, deixe **Re-pull image** desmarcado.
+
 > Em produção, recomenda-se publicar o container atrás de um *reverse proxy* com HTTPS (Nginx Proxy Manager, Traefik ou Caddy).
 
 ---
