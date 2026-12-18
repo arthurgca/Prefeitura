@@ -5,9 +5,13 @@
 !.env.example
 __pycache__
 *.pyc
+README.md
 ferramentas
 mapas/oficiais/*.pdf
 mapas/osm/*_osm.json
+mapas/osm/ufcg_ccbs.geojson
 mapas/texturas/sede_streets.png
 mapas/texturas/ccbs_streets.png
 mapas/texturas/streets_meta.json
+mapas/texturas/fachada_reitoria.jpg
+mapas/texturas/fachadas/*.jpg
