@@ -1571,8 +1571,8 @@ function hideInfoCard() {
 // Em Docker / server.py, a URL e a aba vêm de /api/config.json (alimentado pelo .env).
 // Se servido de forma puramente estática, faz fallback para o arquivo local dados/obras.xlsx.
 const OBRAS_CONFIG_URL = './api/config.json';
+let obrasJsonUrl = null;
 let obrasUrl = './dados/obras.xlsx';
-let obrasImagesUrl = null;
 let obrasSheetName = 'Obras';
 let obrasSourceLabel = 'dados/obras.xlsx';
 const STATUS_INFO = {
@@ -1626,14 +1626,36 @@ function normalizePhotoUrl(raw) {
   const s = String(raw ?? '').trim();
   // Ignora vazio ou placeholders de erro do Excel/Sheets em células com imagem Rich Data (#VALUE!, #N/A...)
   if (!s || /^#[A-Z0-9/!?]+$/i.test(s)) return null;
-  // Também converte links do Google Drive caso alguém cole um link na célula
-  const driveFile = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
-    || s.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([^&#]+)/i);
-  if (driveFile) return `https://drive.google.com/thumbnail?id=${driveFile[1]}&sz=w1600`;
-  return s;
+
+  // 1. Mídia raster extraída pelo servidor
+  if (/^\.\/api\/obras-media\/[0-9a-f]{16}\.(?:png|jpg|gif|webp)$/.test(s)) {
+    return s;
+  }
+
+  // 2. Fotos locais em dados/fotos/ (sem path traversal)
+  const cleanRel = s.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!cleanRel.includes('..') && cleanRel.startsWith('dados/fotos/')) {
+    return `./${cleanRel}`;
+  }
+
+  // 3. Apenas URLs HTTPS válidas (bloqueia javascript:, data:, http:, etc.)
+  if (/^https:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'https:' || !u.hostname) return null;
+      const driveFile = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
+        || s.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([^&#]+)/i);
+      if (driveFile) return `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveFile[1])}&sz=w1600`;
+      return u.href;
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
-function collectRowPhotos(r, embeddedByRow) {
+function collectRowPhotos(r) {
   const out = [];
   const seen = new Set();
   const push = (u) => {
@@ -1643,23 +1665,20 @@ function collectRowPhotos(r, embeddedByRow) {
     out.push(clean);
   };
 
-  // 1. Imagens embutidas diretamente na linha da planilha (.xlsx via server.py)
-  const excelRow = typeof r.__rowNum__ === 'number' ? r.__rowNum__ + 1 : null;
-  if (excelRow !== null && embeddedByRow && Array.isArray(embeddedByRow[String(excelRow)])) {
-    for (const u of embeddedByRow[String(excelRow)]) push(u);
-  }
-
-  // 2. Caminhos ou links na coluna "Fotos" e em eventuais colunas "Foto 1", "Foto 2", etc.
   for (const key of Object.keys(r)) {
     if (!/^fotos?(?:\s*\d+)?$/i.test(key.trim())) continue;
     const val = r[key];
     if (val === null || val === undefined || val === '') continue;
-    for (const part of String(val).split(/[;\r\n]+/)) push(part);
+    if (Array.isArray(val)) {
+      for (const item of val) push(item);
+    } else {
+      for (const part of String(val).split(/[;\r\n]+/)) push(part);
+    }
   }
   return out;
 }
 
-function rowToObra(r, embeddedByRow) {
+function rowToObra(r) {
   const get = (k) => (r[k] === null || r[k] === undefined || r[k] === '' ? null : r[k]);
   const setor = String(get('Setor') ?? '').trim().toUpperCase();
   const numero = parseInt(get('Nº no mapa'), 10);
@@ -1683,7 +1702,7 @@ function rowToObra(r, embeddedByRow) {
     contrato: String(get('Contrato/Processo') ?? '').trim(),
     valor: parseMoney(get('Valor (R$)')),
     descricao: String(get('Descrição') ?? '').trim(),
-    fotos: collectRowPhotos(r, embeddedByRow),
+    fotos: collectRowPhotos(r),
     atualizacao: parseSheetDate(get('Última atualização')),
     observacoes: String(get('Observações') ?? '').trim(),
     meshes: []
@@ -1696,8 +1715,8 @@ async function loadObras() {
       const cfgRes = await fetch(OBRAS_CONFIG_URL, { cache: 'no-store' });
       if (cfgRes.ok) {
         const cfg = await cfgRes.json();
+        if (cfg.obrasJsonUrl) obrasJsonUrl = cfg.obrasJsonUrl;
         if (cfg.obrasUrl) obrasUrl = cfg.obrasUrl;
-        if (cfg.obrasImagesUrl) obrasImagesUrl = cfg.obrasImagesUrl;
         if (cfg.sheetName) obrasSheetName = cfg.sheetName;
         if (cfg.source) obrasSourceLabel = cfg.source;
       }
@@ -1705,37 +1724,29 @@ async function loadObras() {
       // Sem backend de configuração: segue com ./dados/obras.xlsx
     }
 
+    // Modo Docker / server.py: lê apenas JSON filtrado (nunca expõe o .xlsx bruto ao navegador)
+    if (obrasJsonUrl) {
+      const res = await fetch(obrasJsonUrl, { cache: 'no-store' });
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) detail = errJson.error;
+        } catch {}
+        throw new Error(detail);
+      }
+      const payload = await res.json();
+      obras = (Array.isArray(payload?.rows) ? payload.rows : []).map(rowToObra).filter(Boolean);
+      obrasLoadError = null;
+      return;
+    }
+
+    // Fallback estático fora do Docker: lê ./dados/obras.xlsx via SheetJS
     const res = await fetch(obrasUrl, { cache: 'no-store' });
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const errJson = await res.json();
-        if (errJson?.error) detail = errJson.error;
-      } catch {
-        // resposta não era JSON
-      }
-      throw new Error(detail);
-    }
-
-    let embeddedByRow = {};
-    if (obrasImagesUrl) {
-      try {
-        const imgRes = await fetch(obrasImagesUrl, { cache: 'no-store' });
-        if (imgRes.ok) {
-          const imgJson = await imgRes.json();
-          if (imgJson?.byRow) embeddedByRow = imgJson.byRow;
-        }
-      } catch {
-        // Segue apenas com os caminhos/links das células
-      }
-    }
-
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const wb = XLSX.read(await res.arrayBuffer(), { type: 'array' });
     const ws = wb.Sheets[obrasSheetName] || wb.Sheets[wb.SheetNames[0]];
-    obras = XLSX.utils
-      .sheet_to_json(ws, { defval: null, raw: true })
-      .map((row) => rowToObra(row, embeddedByRow))
-      .filter(Boolean);
+    obras = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true }).map(rowToObra).filter(Boolean);
     obrasLoadError = null;
   } catch (err) {
     console.error('Não foi possível ler a planilha de obras:', err);
