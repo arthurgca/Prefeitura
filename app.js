@@ -2056,6 +2056,10 @@ function selectBuilding(mesh) {
   else if (official) lines.push('Fonte do nome: Prefeitura Universitária (ajuste manual)');
   infoMeta.textContent = lines.join('\n');
   renderObrasInCard(mesh);
+  // "‹ Obras" só quando o bloco foi aberto pela lista de obras (mobile); seleções pelo mapa ou
+  // pela busca não têm lista para onde voltar
+  infoBackBtn.classList.toggle('hidden', !openedFromObrasList);
+  openedFromObrasList = false;
   if (isMobileLayout()) {
     setObrasPanelOpen(false);
     infoCard.classList.remove('expanded');
@@ -2063,6 +2067,17 @@ function selectBuilding(mesh) {
   infoCard.classList.remove('hidden');
   syncMobileSheetClasses();
 }
+
+// Volta do detalhe do bloco para a lista de obras, como estava (mesma rolagem e altura)
+let openedFromObrasList = false;
+let obrasListWasExpanded = false;
+const infoBackBtn = document.getElementById('info-back');
+infoBackBtn.addEventListener('click', () => {
+  hideInfoCard();
+  setObrasPanelOpen(true);
+  obrasPanel.classList.toggle('expanded', obrasListWasExpanded);
+  syncMobileSheetClasses();
+});
 
 function hideInfoCard() {
   infoCard.classList.add('hidden');
@@ -2540,7 +2555,14 @@ function renderObrasPanel() {
     const blocoNome = o.meshes.length ? officialDisplayName(o.meshes[0].userData.official) : `Bloco ${o.ref || '?'} não encontrado`;
     txt.append(el('div', 'obra-li-sub', `${blocoNome} · ${o.pct}%`));
     li.append(dot, txt);
-    if (o.meshes.length) li.addEventListener('click', () => focusOnBuilding(o.meshes[0]));
+    if (o.meshes.length) {
+      li.addEventListener('click', () => {
+        // no mobile, o detalhe do bloco ganha o botão "‹ Obras" para voltar à lista
+        openedFromObrasList = isMobileLayout();
+        obrasListWasExpanded = obrasPanel.classList.contains('expanded');
+        focusOnBuilding(o.meshes[0]);
+      });
+    }
     listEl.append(li);
   }
   if (!visible.length) listEl.append(el('li', 'vazio', obrasLoadError ? 'Planilha indisponível.' : 'Nenhuma obra.'));

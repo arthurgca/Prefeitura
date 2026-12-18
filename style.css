@@ -370,6 +370,26 @@ body.search-open .mobile-dock-pill {
   color: #94a3b8;
 }
 
+/* "‹ Obras": volta do detalhe do bloco para a lista de obras (mobile) */
+.back-btn {
+  flex: none;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  color: #e2e8f0;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.65);
+  white-space: nowrap;
+}
+
+.sheet-head-row h2 {
+  flex: 1;
+  min-width: 0;
+}
+
 .close-btn {
   flex: none;
   min-height: 34px;
