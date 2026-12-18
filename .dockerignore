@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+__pycache__
+*.pyc
+ferramentas
+mapas/oficiais/*.pdf
+mapas/osm/*_osm.json
+mapas/texturas/sede_streets.png
+mapas/texturas/ccbs_streets.png
+mapas/texturas/streets_meta.json

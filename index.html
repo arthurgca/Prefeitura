@@ -2,8 +2,9 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapa 3D — UFCG Campus Campina Grande</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Obras - Prefeitura Universitária - UFCG</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
@@ -19,17 +20,20 @@
   <div id="canvas-container"></div>
 
   <header class="hud-panel top-left">
-    <div class="title-row">
-      <h1>UFCG 3D</h1>
-      <span class="subtitle">Campus Campina Grande</span>
-    </div>
+    <div class="header-top">
+      <div class="title-row">
+        <h1>Obras</h1>
+        <span class="subtitle">Prefeitura Universitária - UFCG</span>
+      </div>
 
-    <div class="controls-row">
-      <button id="btn-reset" title="Resetar câmera">Resetar</button>
+      <div class="controls-row">
+        <button id="btn-obras-mobile" class="mobile-only" title="Ver lista de obras">Obras</button>
+        <button id="btn-reset" title="Resetar câmera">Resetar</button>
+      </div>
     </div>
 
     <div class="search-box">
-      <input id="search-input" type="text" placeholder="Buscar bloco (ex: AA, Biblioteca, BC)..." autocomplete="off" />
+      <input id="search-input" type="search" enterkeyhint="search" placeholder="Buscar bloco (ex: AA, Biblioteca, BC)..." autocomplete="off" />
       <ul id="search-results" class="search-results hidden"></ul>
     </div>
 
@@ -37,16 +41,18 @@
   </header>
 
   <aside id="info-card" class="hud-panel bottom-left hidden">
+    <div class="sheet-handle mobile-only" aria-hidden="true"></div>
     <button id="info-close" class="close-btn" aria-label="Fechar">×</button>
     <h2 id="info-title">Bloco</h2>
     <p id="info-meta" class="info-meta"></p>
     <section id="info-obras" class="info-obras hidden"></section>
   </aside>
 
-  <aside id="obras-panel" class="hud-panel top-right">
+  <aside id="obras-panel" class="hud-panel top-right collapsed">
+    <div class="sheet-handle mobile-only" aria-hidden="true"></div>
     <div class="panel-head">
       <h2>Obras nos blocos</h2>
-      <button id="obras-toggle" class="close-btn" aria-label="Recolher painel">–</button>
+      <button id="obras-toggle" class="close-btn" aria-label="Alternar painel de obras">×</button>
     </div>
     <div class="panel-body">
       <div id="obras-filters" class="status-filters"></div>

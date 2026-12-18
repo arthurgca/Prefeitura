@@ -1,0 +1,16 @@
+services:
+  obras-pu-ufcg:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: obras-pu-ufcg:latest
+    container_name: obras-pu-ufcg
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8080
+      - GOOGLE_SHEETS_URL=${GOOGLE_SHEETS_URL:-}
+      - OBRAS_SHEET_NAME=${OBRAS_SHEET_NAME:-Obras}
+      - SHEETS_CACHE_SECONDS=${SHEETS_CACHE_SECONDS:-60}

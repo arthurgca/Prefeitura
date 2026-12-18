@@ -22,9 +22,16 @@ scene.fog = new THREE.Fog(HORIZON_COLOR, 750, 2400);
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 20000);
 camera.position.set(0, 320, 380);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Mobile-first: assume viewport compacto e toque por padrão; aprimora em desktop/mouse fino
+const desktopMq = window.matchMedia('(min-width: 769px)');
+const finePointerMq = window.matchMedia('(hover: hover) and (pointer: fine)');
+const isDesktopLayout = () => desktopMq.matches;
+const isMobileLayout = () => !desktopMq.matches;
+const isHighEndDesktop = desktopMq.matches && finePointerMq.matches;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isHighEndDesktop ? 2 : 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -38,6 +45,10 @@ controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI / 2 - 0.04;
 controls.minDistance = 25;
 controls.maxDistance = 1200;
+controls.touches = {
+  ONE: THREE.TOUCH.ROTATE,
+  TWO: THREE.TOUCH.DOLLY_PAN
+};
 
 // --- Céu e sol (manhã clara, sol a leste-nordeste) ---
 const SUN_ELEVATION = 52; // graus acima do horizonte
@@ -78,7 +89,8 @@ scene.add(hemiLight);
 const dirLight = new THREE.DirectionalLight(0xfff1dc, 2.6);
 dirLight.position.copy(sunDir).multiplyScalar(900);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(4096, 4096);
+const shadowSize = isHighEndDesktop ? 4096 : 2048;
+dirLight.shadow.mapSize.set(shadowSize, shadowSize);
 dirLight.shadow.camera.near = 100;
 dirLight.shadow.camera.far = 2200;
 const d = 650;
@@ -1534,6 +1546,7 @@ function selectBuilding(mesh) {
   if (official) lines.push('Fonte do nome: mapa oficial da UFCG (Prefeitura Universitária)');
   infoMeta.textContent = lines.join('\n');
   renderObrasInCard(mesh);
+  if (isMobileLayout()) setObrasPanelOpen(false);
   infoCard.classList.remove('hidden');
 }
 
@@ -1549,10 +1562,13 @@ function hideInfoCard() {
 // =====================================================================
 // --- Obras nos blocos (lidas da planilha dados/obras.xlsx) ---
 // =====================================================================
-// Para usar uma planilha on-line no futuro, troque OBRAS_URL por um link público em .xlsx ou .csv
-// (ex.: Google Sheets > Arquivo > Compartilhar > Publicar na Web > formato .xlsx).
-const OBRAS_URL = './dados/obras.xlsx';
-const OBRAS_SHEET = 'Obras';
+// Em Docker / server.py, a URL e a aba vêm de /api/config.json (alimentado pelo .env).
+// Se servido de forma puramente estática, faz fallback para o arquivo local dados/obras.xlsx.
+const OBRAS_CONFIG_URL = './api/config.json';
+let obrasUrl = './dados/obras.xlsx';
+let obrasImagesUrl = null;
+let obrasSheetName = 'Obras';
+let obrasSourceLabel = 'dados/obras.xlsx';
 const STATUS_INFO = {
   'Paralisada': { color: '#ef4444', prio: 4 },
   'Em andamento': { color: '#f59e0b', prio: 3 },
@@ -1600,7 +1616,44 @@ function parseMoney(v) {
   return Number.isNaN(n) ? null : n;
 }
 
-function rowToObra(r) {
+function normalizePhotoUrl(raw) {
+  const s = String(raw ?? '').trim();
+  // Ignora vazio ou placeholders de erro do Excel/Sheets em células com imagem Rich Data (#VALUE!, #N/A...)
+  if (!s || /^#[A-Z0-9/!?]+$/i.test(s)) return null;
+  // Também converte links do Google Drive caso alguém cole um link na célula
+  const driveFile = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i)
+    || s.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([^&#]+)/i);
+  if (driveFile) return `https://drive.google.com/thumbnail?id=${driveFile[1]}&sz=w1600`;
+  return s;
+}
+
+function collectRowPhotos(r, embeddedByRow) {
+  const out = [];
+  const seen = new Set();
+  const push = (u) => {
+    const clean = normalizePhotoUrl(u);
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  };
+
+  // 1. Imagens embutidas diretamente na linha da planilha (.xlsx via server.py)
+  const excelRow = typeof r.__rowNum__ === 'number' ? r.__rowNum__ + 1 : null;
+  if (excelRow !== null && embeddedByRow && Array.isArray(embeddedByRow[String(excelRow)])) {
+    for (const u of embeddedByRow[String(excelRow)]) push(u);
+  }
+
+  // 2. Caminhos ou links na coluna "Fotos" e em eventuais colunas "Foto 1", "Foto 2", etc.
+  for (const key of Object.keys(r)) {
+    if (!/^fotos?(?:\s*\d+)?$/i.test(key.trim())) continue;
+    const val = r[key];
+    if (val === null || val === undefined || val === '') continue;
+    for (const part of String(val).split(/[;\r\n]+/)) push(part);
+  }
+  return out;
+}
+
+function rowToObra(r, embeddedByRow) {
   const get = (k) => (r[k] === null || r[k] === undefined || r[k] === '' ? null : r[k]);
   const setor = String(get('Setor') ?? '').trim().toUpperCase();
   const numero = parseInt(get('Nº no mapa'), 10);
@@ -1624,7 +1677,7 @@ function rowToObra(r) {
     contrato: String(get('Contrato/Processo') ?? '').trim(),
     valor: parseMoney(get('Valor (R$)')),
     descricao: String(get('Descrição') ?? '').trim(),
-    fotos: String(get('Fotos') ?? '').split(';').map((f) => f.trim()).filter(Boolean),
+    fotos: collectRowPhotos(r, embeddedByRow),
     atualizacao: parseSheetDate(get('Última atualização')),
     observacoes: String(get('Observações') ?? '').trim(),
     meshes: []
@@ -1633,11 +1686,50 @@ function rowToObra(r) {
 
 async function loadObras() {
   try {
-    const res = await fetch(OBRAS_URL, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    try {
+      const cfgRes = await fetch(OBRAS_CONFIG_URL, { cache: 'no-store' });
+      if (cfgRes.ok) {
+        const cfg = await cfgRes.json();
+        if (cfg.obrasUrl) obrasUrl = cfg.obrasUrl;
+        if (cfg.obrasImagesUrl) obrasImagesUrl = cfg.obrasImagesUrl;
+        if (cfg.sheetName) obrasSheetName = cfg.sheetName;
+        if (cfg.source) obrasSourceLabel = cfg.source;
+      }
+    } catch {
+      // Sem backend de configuração: segue com ./dados/obras.xlsx
+    }
+
+    const res = await fetch(obrasUrl, { cache: 'no-store' });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error) detail = errJson.error;
+      } catch {
+        // resposta não era JSON
+      }
+      throw new Error(detail);
+    }
+
+    let embeddedByRow = {};
+    if (obrasImagesUrl) {
+      try {
+        const imgRes = await fetch(obrasImagesUrl, { cache: 'no-store' });
+        if (imgRes.ok) {
+          const imgJson = await imgRes.json();
+          if (imgJson?.byRow) embeddedByRow = imgJson.byRow;
+        }
+      } catch {
+        // Segue apenas com os caminhos/links das células
+      }
+    }
+
     const wb = XLSX.read(await res.arrayBuffer(), { type: 'array' });
-    const ws = wb.Sheets[OBRAS_SHEET] || wb.Sheets[wb.SheetNames[0]];
-    obras = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true }).map(rowToObra).filter(Boolean);
+    const ws = wb.Sheets[obrasSheetName] || wb.Sheets[wb.SheetNames[0]];
+    obras = XLSX.utils
+      .sheet_to_json(ws, { defval: null, raw: true })
+      .map((row) => rowToObra(row, embeddedByRow))
+      .filter(Boolean);
     obrasLoadError = null;
   } catch (err) {
     console.error('Não foi possível ler a planilha de obras:', err);
@@ -1910,18 +2002,49 @@ function renderObrasPanel() {
   }
   if (!visible.length) listEl.append(el('li', 'vazio', obrasLoadError ? 'Planilha indisponível.' : 'Nenhuma obra.'));
 
-  const parts = [`Fonte: ${OBRAS_URL.replace('./', '')}`];
+  const parts = [`Fonte: ${obrasSourceLabel}`];
   if (obrasLoadError) parts.push(`Erro ao ler a planilha (${obrasLoadError.message}).`);
   if (obrasNaoLocalizadas.length) {
     parts.push(`Atenção: ${obrasNaoLocalizadas.length} obra(s) com setor/nº que não existe no mapa oficial: ${obrasNaoLocalizadas.map((o) => o.id || o.servico).join(', ')}.`);
   }
   source.textContent = parts.join('\n');
+
+  const mobileObrasBtn = document.getElementById('btn-obras-mobile');
+  if (mobileObrasBtn) {
+    mobileObrasBtn.textContent = obras.length ? `Obras (${obras.length})` : 'Obras';
+  }
 }
 
-document.getElementById('obras-toggle').addEventListener('click', () => {
-  const panel = document.getElementById('obras-panel');
-  panel.classList.toggle('collapsed');
-  document.getElementById('obras-toggle').textContent = panel.classList.contains('collapsed') ? '+' : '–';
+const obrasPanel = document.getElementById('obras-panel');
+const obrasToggleBtn = document.getElementById('obras-toggle');
+const mobileObrasBtn = document.getElementById('btn-obras-mobile');
+
+function setObrasPanelOpen(open) {
+  obrasPanel.classList.toggle('collapsed', !open);
+  obrasToggleBtn.textContent = open ? (isMobileLayout() ? '×' : '–') : '+';
+  if (mobileObrasBtn) mobileObrasBtn.classList.toggle('active', open);
+  if (open && isMobileLayout()) {
+    hideInfoCard();
+    searchResults.classList.add('hidden');
+    searchInput.blur();
+  }
+}
+
+obrasToggleBtn.addEventListener('click', () => {
+  setObrasPanelOpen(obrasPanel.classList.contains('collapsed'));
+});
+
+if (mobileObrasBtn) {
+  mobileObrasBtn.addEventListener('click', () => {
+    setObrasPanelOpen(obrasPanel.classList.contains('collapsed'));
+  });
+}
+
+// Mobile-first: #obras-panel começa recolhido no HTML; em desktop (min-width: 769px) abre por padrão
+setObrasPanelOpen(isDesktopLayout());
+
+desktopMq.addEventListener('change', (e) => {
+  setObrasPanelOpen(e.matches);
 });
 
 // --- Galeria de fotos (tela cheia) ---
@@ -1950,6 +2073,16 @@ document.getElementById('lb-close').addEventListener('click', closeLightbox);
 document.getElementById('lb-prev').addEventListener('click', () => stepLightbox(-1));
 document.getElementById('lb-next').addEventListener('click', () => stepLightbox(1));
 lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
+let lbTouchStartX = null;
+lightbox.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) lbTouchStartX = e.touches[0].clientX;
+}, { passive: true });
+lightbox.addEventListener('touchend', (e) => {
+  if (lbTouchStartX === null || !lbState) return;
+  const dx = e.changedTouches[0].clientX - lbTouchStartX;
+  lbTouchStartX = null;
+  if (Math.abs(dx) > 45) stepLightbox(dx < 0 ? 1 : -1);
+}, { passive: true });
 window.addEventListener('keydown', (e) => {
   if (!lbState) return;
   if (e.key === 'Escape') closeLightbox();
@@ -1967,6 +2100,9 @@ function pickBuilding() {
 }
 
 renderer.domElement.addEventListener('pointermove', (e) => {
+  // Em telas touch, não exibir tooltip flutuante nem fazer raycast contínuo de hover
+  if (e.pointerType !== 'mouse') return;
+
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
 
@@ -1993,20 +2129,43 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 
 let pointerDownPos = { x: 0, y: 0 };
+const activePointers = new Set();
+let wasMultiTouch = false;
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
+  activePointers.add(e.pointerId);
+  if (activePointers.size > 1) wasMultiTouch = true;
   pointerDownPos = { x: e.clientX, y: e.clientY };
   cameraTargetAnim = null;
+  if (document.activeElement === searchInput) {
+    searchInput.blur();
+    searchResults.classList.add('hidden');
+  }
+});
+
+renderer.domElement.addEventListener('pointercancel', (e) => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size === 0) wasMultiTouch = false;
 });
 
 renderer.domElement.addEventListener('pointerup', (e) => {
+  activePointers.delete(e.pointerId);
+  const multi = wasMultiTouch;
+  if (activePointers.size === 0) wasMultiTouch = false;
+  if (multi) return; // ignora fim de pinch-to-zoom / pan com 2 dedos
+
   const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-  if (moved > 5) return; // ignorar arrasto de câmera
+  const tapTolerance = e.pointerType === 'mouse' ? 5 : 12;
+  if (moved > tapTolerance) return; // ignorar arrasto de câmera
 
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   const picked = pickBuilding();
   if (picked) selectBuilding(picked);
-  else hideInfoCard();
+  else {
+    hideInfoCard();
+    if (isMobileLayout()) setObrasPanelOpen(false);
+  }
 });
 
 // --- UI: busca e reset ---
@@ -2048,17 +2207,27 @@ searchInput.addEventListener('input', () => {
       focusOnBuilding(mesh);
       searchResults.classList.add('hidden');
       searchInput.value = mesh.userData.name;
+      searchInput.blur();
     });
     searchResults.appendChild(li);
   });
   searchResults.classList.remove('hidden');
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function handleResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(w, h);
+  if (obrasToggleBtn) {
+    const open = !obrasPanel.classList.contains('collapsed');
+    obrasToggleBtn.textContent = open ? (isMobileLayout() ? '×' : '–') : '+';
+  }
+}
+
+window.addEventListener('resize', handleResize);
+window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
 // --- Loop de renderização ---
 function animate() {

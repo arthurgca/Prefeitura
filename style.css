@@ -1,3 +1,9 @@
+/* =====================================================================
+ * Obras - Prefeitura Universitária - UFCG — CSS Mobile-First
+ * Base: telas móveis (320px+).
+ * Progressive enhancement: @media (min-width: 769px) e (hover: hover).
+ * ===================================================================== */
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -7,64 +13,112 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: #0f172a;
   color: #f8fafc;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #canvas-container {
   position: fixed;
   inset: 0;
+  touch-action: none;
 }
 
+#canvas-container canvas {
+  display: block;
+  touch-action: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- Painéis base (Mobile-first) ---------- */
 .hud-panel {
   position: fixed;
-  background: rgba(15, 23, 42, 0.82);
+  background: rgba(15, 23, 42, 0.86);
   backdrop-filter: blur(10px);
   border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   z-index: 10;
 }
 
+.mobile-only {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sheet-handle.mobile-only {
+  display: block;
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.45);
+  margin: 0 auto 8px;
+  flex: none;
+}
+
+/* ---------- Barra superior compacta (Mobile) ---------- */
 .top-left {
-  top: 16px;
-  left: 16px;
-  width: 300px;
-  padding: 14px;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  width: auto;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  z-index: 20;
+}
+
+.header-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .title-row {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .title-row h1 {
-  font-size: 1.15rem;
+  font-size: 1.02rem;
   font-weight: 700;
+  line-height: 1.1;
   letter-spacing: 0.02em;
   color: #38bdf8;
 }
 
 .subtitle {
-  font-size: 0.8rem;
+  font-size: 0.7rem;
   color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .controls-row {
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  flex: none;
 }
 
 button {
   border: none;
-  border-radius: 6px;
-  padding: 6px 10px;
+  border-radius: 8px;
+  min-height: 38px;
+  padding: 6px 11px;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
@@ -73,14 +127,20 @@ button {
   transition: background 0.15s, color 0.15s;
 }
 
-#btn-reset {
-  flex: 1;
-  background: rgba(51, 65, 85, 0.85);
-  color: #e2e8f0;
+#btn-obras-mobile {
+  background: #0284c7;
+  color: #fff;
+  white-space: nowrap;
 }
 
-#btn-reset:hover {
-  background: rgba(71, 85, 105, 0.95);
+#btn-obras-mobile.active {
+  background: #38bdf8;
+  color: #0f172a;
+}
+
+#btn-reset {
+  background: rgba(51, 65, 85, 0.85);
+  color: #e2e8f0;
 }
 
 .toggle-btn {
@@ -89,27 +149,24 @@ button {
   color: #e2e8f0;
 }
 
-.toggle-btn:hover {
-  background: rgba(71, 85, 105, 0.95);
-}
-
 .toggle-btn.active {
   background: #0ea5e9;
   color: #0f172a;
 }
 
+/* ---------- Busca (16px evita zoom automático no iOS Safari) ---------- */
 .search-box {
   position: relative;
 }
 
 #search-input {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(30, 41, 59, 0.9);
+  background: rgba(30, 41, 59, 0.92);
   color: #f8fafc;
-  font-size: 0.84rem;
+  font-size: 16px;
   outline: none;
 }
 
@@ -120,16 +177,17 @@ button {
 .search-results {
   list-style: none;
   margin-top: 4px;
-  max-height: 200px;
+  max-height: 38dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: rgba(15, 23, 42, 0.96);
   border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .search-results li {
-  padding: 7px 10px;
-  font-size: 0.82rem;
+  padding: 11px 12px;
+  font-size: 0.92rem;
   cursor: pointer;
   border-bottom: 1px solid rgba(148, 163, 184, 0.1);
 }
@@ -138,34 +196,44 @@ button {
   border-bottom: none;
 }
 
-.search-results li:hover {
-  background: rgba(56, 189, 248, 0.18);
+.search-results li:active {
+  background: rgba(56, 189, 248, 0.22);
   color: #38bdf8;
 }
 
 .stats {
+  display: none;
   font-size: 0.75rem;
   color: #94a3b8;
 }
 
+/* ---------- Bottom Sheet: Detalhes do Bloco (Mobile) ---------- */
 .bottom-left {
-  bottom: 16px;
-  left: 16px;
-  width: 340px;
-  max-height: calc(100vh - 230px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-height: 62dvh;
   overflow-y: auto;
-  padding: 14px 16px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  border-radius: 18px 18px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+  z-index: 24;
 }
 
 .bottom-left h2 {
-  font-size: 0.98rem;
+  font-size: 1.02rem;
   color: #f8fafc;
-  padding-right: 22px;
+  padding-right: 40px;
   margin-bottom: 6px;
 }
 
 .info-meta {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: #cbd5e1;
   line-height: 1.45;
   white-space: pre-line;
@@ -173,21 +241,22 @@ button {
 
 .close-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 24px;
-  height: 24px;
+  top: 10px;
+  right: 12px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  font-size: 1.1rem;
+  font-size: 1.35rem;
   line-height: 1;
-  color: #94a3b8;
+  color: #cbd5e1;
+  border-radius: 50%;
+  background: rgba(51, 65, 85, 0.55);
 }
 
-.close-btn:hover {
-  color: #fff;
-}
-
+/* Dica de mouse e tooltip ocultos por padrão (habilitados em desktop/hover) */
 .bottom-right {
+  display: none;
   bottom: 16px;
   right: 16px;
   padding: 8px 12px;
@@ -196,6 +265,7 @@ button {
 }
 
 .tooltip {
+  display: none;
   position: fixed;
   pointer-events: none;
   background: rgba(15, 23, 42, 0.92);
@@ -210,34 +280,46 @@ button {
   white-space: nowrap;
 }
 
-.hidden {
-  display: none !important;
-}
-
-/* ---------- Obras ---------- */
+/* ---------- Bottom Sheet: Obras nos blocos (Mobile) ---------- */
 .top-right {
-  top: 16px;
-  right: 16px;
-  width: 310px;
-  max-height: calc(100vh - 80px);
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-height: 68dvh;
   display: flex;
   flex-direction: column;
-  padding: 12px 14px;
+  border-radius: 18px 18px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+  z-index: 25;
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+#obras-panel.collapsed {
+  transform: translateY(105%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .panel-head {
   position: relative;
-  padding-right: 26px;
+  padding-right: 40px;
 }
 
 .panel-head h2 {
-  font-size: 0.98rem;
+  font-size: 1rem;
   color: #f8fafc;
 }
 
 #obras-panel .close-btn {
-  top: -2px;
-  right: -4px;
+  top: -6px;
+  right: 0;
 }
 
 .panel-body {
@@ -248,30 +330,32 @@ button {
   min-height: 0;
 }
 
-#obras-panel.collapsed .panel-body {
-  display: none;
-}
-
 .status-filters {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 6px;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.status-filters::-webkit-scrollbar {
+  display: none;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
+  flex: none;
+  min-height: 32px;
+  padding: 6px 11px;
   border-radius: 999px;
   background: rgba(51, 65, 85, 0.85);
   color: #e2e8f0;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 600;
-}
-
-.chip:hover {
-  background: rgba(71, 85, 105, 0.95);
 }
 
 .chip.active {
@@ -289,6 +373,8 @@ button {
 .obras-list {
   list-style: none;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   min-height: 0;
   border-top: 1px solid rgba(148, 163, 184, 0.15);
 }
@@ -297,7 +383,7 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 8px 4px;
+  padding: 11px 6px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.1);
   cursor: pointer;
 }
@@ -306,8 +392,8 @@ button {
   margin-top: 4px;
 }
 
-.obras-list li:hover {
-  background: rgba(56, 189, 248, 0.12);
+.obras-list li:active {
+  background: rgba(56, 189, 248, 0.16);
 }
 
 .obras-list li.sem-bloco,
@@ -317,23 +403,24 @@ button {
 }
 
 .obra-li-title {
-  font-size: 0.83rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: #f8fafc;
 }
 
 .obra-li-sub {
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   color: #94a3b8;
   margin-top: 2px;
 }
 
 .obras-source {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: #94a3b8;
   white-space: pre-line;
 }
 
+/* ---------- Cards de obra dentro dos detalhes ---------- */
 .info-obras {
   margin-top: 12px;
   border-top: 1px solid rgba(148, 163, 184, 0.2);
@@ -344,7 +431,7 @@ button {
 }
 
 .obras-title {
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   color: #f8fafc;
 }
 
@@ -378,7 +465,7 @@ button {
 }
 
 .obra-servico {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 700;
   color: #f8fafc;
 }
@@ -413,8 +500,8 @@ button {
 .obra-dados {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  font-size: 0.75rem;
+  gap: 4px 10px;
+  font-size: 0.8rem;
 }
 
 .obra-dados dt {
@@ -427,7 +514,7 @@ button {
 
 .obra-desc,
 .obra-obs {
-  font-size: 0.76rem;
+  font-size: 0.82rem;
   color: #cbd5e1;
   line-height: 1.4;
 }
@@ -439,8 +526,8 @@ button {
 
 .obra-fotos {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
 }
 
 .obra-fotos img {
@@ -453,24 +540,25 @@ button {
 }
 
 .obra-rodape {
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   color: #64748b;
 }
 
+/* ---------- Lightbox (Mobile-first) ---------- */
 .lightbox {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(2, 6, 23, 0.88);
+  background: rgba(2, 6, 23, 0.92);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  padding: calc(56px + env(safe-area-inset-top)) 10px calc(68px + env(safe-area-inset-bottom));
 }
 
 .lightbox figure {
-  max-width: 82vw;
-  max-height: 86vh;
+  max-width: 96vw;
+  max-height: 76dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -478,32 +566,329 @@ button {
 }
 
 .lightbox img {
-  max-width: 82vw;
-  max-height: 80vh;
+  max-width: 96vw;
+  max-height: 70dvh;
   border-radius: 8px;
 }
 
 .lightbox figcaption {
   color: #e2e8f0;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
+  text-align: center;
+  padding: 0 8px;
 }
 
 .lb-btn {
-  font-size: 2rem;
+  font-size: 1.8rem;
   color: #e2e8f0;
-  background: rgba(51, 65, 85, 0.6);
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
+  background: rgba(51, 65, 85, 0.72);
   padding: 0;
-}
-
-.lb-btn:hover {
-  background: rgba(71, 85, 105, 0.9);
 }
 
 .lb-close {
   position: absolute;
-  top: 18px;
-  right: 18px;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.lb-prev,
+.lb-next {
+  position: absolute;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: 52px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.lb-prev {
+  left: 20px;
+}
+
+.lb-next {
+  right: 20px;
+}
+
+/* =====================================================================
+ * Dispositivos com mouse/hover real (Progressive enhancement)
+ * ===================================================================== */
+@media (hover: hover) and (pointer: fine) {
+  .tooltip {
+    display: block;
+  }
+
+  #btn-reset:hover,
+  .toggle-btn:hover,
+  .chip:hover {
+    background: rgba(71, 85, 105, 0.95);
+  }
+
+  .search-results li:hover {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+
+  .close-btn:hover {
+    color: #fff;
+  }
+
+  .obras-list li:hover {
+    background: rgba(56, 189, 248, 0.12);
+  }
+
+  .lb-btn:hover {
+    background: rgba(71, 85, 105, 0.9);
+  }
+}
+
+/* =====================================================================
+ * Desktop e tablets grandes (min-width: 769px)
+ * ===================================================================== */
+@media (min-width: 769px) {
+  .mobile-only,
+  .sheet-handle.mobile-only {
+    display: none;
+  }
+
+  .hud-panel {
+    background: rgba(15, 23, 42, 0.82);
+    border-radius: 12px;
+  }
+
+  button {
+    min-height: 0;
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+
+  .top-left {
+    top: 16px;
+    left: 16px;
+    right: auto;
+    width: 300px;
+    padding: 14px;
+    gap: 10px;
+    z-index: 10;
+  }
+
+  .header-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .title-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .title-row h1 {
+    font-size: 1.15rem;
+  }
+
+  .subtitle {
+    font-size: 0.8rem;
+  }
+
+  .controls-row {
+    gap: 8px;
+  }
+
+  #btn-reset {
+    flex: 1;
+  }
+
+  #search-input {
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.84rem;
+  }
+
+  .search-results {
+    max-height: 200px;
+    border-radius: 8px;
+  }
+
+  .search-results li {
+    padding: 7px 10px;
+    font-size: 0.82rem;
+  }
+
+  .stats {
+    display: block;
+  }
+
+  .bottom-left {
+    bottom: 16px;
+    left: 16px;
+    right: auto;
+    width: 340px;
+    max-height: calc(100vh - 230px);
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    padding: 14px 16px;
+    z-index: 10;
+  }
+
+  .bottom-left h2 {
+    font-size: 0.98rem;
+    padding-right: 24px;
+  }
+
+  .info-meta {
+    font-size: 0.8rem;
+  }
+
+  .close-btn {
+    top: 8px;
+    right: 8px;
+    min-height: 0;
+    width: 24px;
+    height: 24px;
+    font-size: 1.1rem;
+    color: #94a3b8;
+    background: transparent;
+    border-radius: 6px;
+  }
+
+  .bottom-right {
+    display: block;
+  }
+
+  .top-right {
+    top: 16px;
+    right: 16px;
+    left: auto;
+    bottom: auto;
+    width: 310px;
+    max-height: calc(100vh - 80px);
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    padding: 12px 14px;
+    z-index: 10;
+    transform: none;
+    transition: none;
+  }
+
+  #obras-panel.collapsed {
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  #obras-panel.collapsed .panel-body {
+    display: none;
+  }
+
+  .panel-head {
+    padding-right: 26px;
+  }
+
+  .panel-head h2 {
+    font-size: 0.98rem;
+  }
+
+  #obras-panel .close-btn {
+    top: -2px;
+    right: -4px;
+  }
+
+  .status-filters {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  .chip {
+    min-height: 0;
+    padding: 4px 9px;
+    font-size: 0.75rem;
+  }
+
+  .obras-list li {
+    padding: 8px 4px;
+  }
+
+  .obra-li-title {
+    font-size: 0.83rem;
+  }
+
+  .obra-li-sub {
+    font-size: 0.74rem;
+  }
+
+  .obras-source {
+    font-size: 0.7rem;
+  }
+
+  .obras-title {
+    font-size: 0.86rem;
+  }
+
+  .obra-servico {
+    font-size: 0.9rem;
+  }
+
+  .obra-dados {
+    gap: 2px 10px;
+    font-size: 0.75rem;
+  }
+
+  .obra-desc,
+  .obra-obs {
+    font-size: 0.76rem;
+  }
+
+  .obra-fotos {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+
+  .obra-rodape {
+    font-size: 0.68rem;
+  }
+
+  .lightbox {
+    padding: 0;
+    gap: 12px;
+    background: rgba(2, 6, 23, 0.88);
+  }
+
+  .lightbox figure {
+    max-width: 82vw;
+    max-height: 86vh;
+  }
+
+  .lightbox img {
+    max-width: 82vw;
+    max-height: 80vh;
+  }
+
+  .lightbox figcaption {
+    font-size: 0.85rem;
+  }
+
+  .lb-btn {
+    font-size: 2rem;
+    background: rgba(51, 65, 85, 0.6);
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+  }
+
+  .lb-close {
+    top: 18px;
+    right: 18px;
+  }
+
+  .lb-prev,
+  .lb-next {
+    position: static;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+  }
 }
