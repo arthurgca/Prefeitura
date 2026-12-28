@@ -10,6 +10,7 @@ Mapa 3D interativo do **Campus Campina Grande (Sede)** da Universidade Federal d
 - **Acompanhamento de obras por status**: destaque visual nos blocos e etiquetas flutuantes por prioridade (`Paralisada`, `Em andamento`, `Planejada`, `Concluída`), com filtro por status e percentual de execução.
 - **Fotos direto na planilha**: suporte nativo a imagens inseridas diretamente nas células (ou sobre as células) do Google Sheets / Excel, exibidas nos detalhes do bloco e em galeria *lightbox* com suporte a *swipe*.
 - **Interface *mobile-first***: barra de busca flutuante compacta, controles ergonômicos para o polegar e *bottom sheets* arrastáveis (meia-altura / tela cheia) em celulares, mantendo painéis laterais completos no desktop.
+- **Navegação estilo mapa**: no computador, arrastar move, botão direito (ou `Ctrl`/`Shift` + arrastar) gira, a roda dá zoom no cursor e `WASD`/setas também movem; no celular, um dedo move, a pinça dá zoom (e gira ao torcer) e dois dedos lado a lado giram/inclinam.
 - **Proxy seguro em Python**: evita erros de CORS do Google Sheets, filtra apenas as colunas públicas da aba configurada (sem expor o `.xlsx` bruto ou abas internas), bloqueia arquivos não-raster (como `.svg`) e aplica cabeçalhos de segurança (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
 
 ---

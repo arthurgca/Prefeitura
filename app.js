@@ -46,10 +46,16 @@ controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI / 2 - 0.04;
 controls.minDistance = 25;
 controls.maxDistance = 1200;
-controls.touches = {
-  ONE: THREE.TOUCH.ROTATE,
-  TWO: THREE.TOUCH.DOLLY_PAN
+// O OrbitControls cuida só do giro com o mouse (botão direito/do meio, ou Ctrl/Shift + arrastar).
+// Mover, zoom e gestos de toque ficam na seção "Navegação", ancorados no chão do mapa.
+controls.enablePan = false;
+controls.enableZoom = false;
+controls.mouseButtons = {
+  LEFT: THREE.MOUSE.PAN, // com enablePan = false só responde a Ctrl/Shift, que viram giro
+  MIDDLE: THREE.MOUSE.ROTATE,
+  RIGHT: THREE.MOUSE.ROTATE
 };
+controls.touches = { ONE: null, TWO: null };
 
 // --- Céu e sol (manhã clara, sol a leste-nordeste) ---
 // Sol das ~9h: baixo o bastante para sombras longas que dão volume aos blocos
@@ -1980,14 +1986,280 @@ function overviewPose() {
   };
 }
 
-// Não deixa o centro da câmera sair do campus ao arrastar
-controls.addEventListener('change', () => {
-  const t = controls.target;
-  const m = 60;
-  t.x = THREE.MathUtils.clamp(t.x, campusView.minX - m, campusView.maxX + m);
-  t.z = THREE.MathUtils.clamp(t.z, campusView.minZ - m, campusView.maxZ + m);
-  t.y = THREE.MathUtils.clamp(t.y, 0, 40);
+// --- Navegação: mover, zoom e gestos de toque ---
+// Tudo é ancorado no chão: o ponto agarrado acompanha o cursor/dedo e o zoom vai para onde ele aponta.
+const NAV = {
+  dragStart: { mouse: 4, touch: 9 }, // px até o toque/clique virar arrasto
+  boundsMargin: 60,     // m que o centro da câmera pode sair do campus
+  minRaySlope: 0.12,    // raios mais rasantes que isso (perto do horizonte) não servem de âncora
+  maxStepGain: 8,       // limita o passo do arrasto quando o ponto agarrado está muito longe
+  glideDecay: 5,        // 1/s: freio da inércia ao soltar
+  maxGlide: 2.5,        // velocidade máxima da inércia (distâncias da câmera por segundo)
+  zoomEase: 14,         // 1/s: suavização da roda
+  orbitEase: 12,        // 1/s: suavização do giro com dois dedos
+  keySpeed: 0.8,        // velocidade do teclado (distâncias da câmera por segundo)
+  twistStart: 0.12      // rad: torção mínima dos dedos para começar a girar durante a pinça
+};
+const NAV_KEYS = {
+  KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]
+};
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const navPointers = new Map(); // pointerId -> { x, y (atual), px, py (último quadro), sx, sy (início) }
+const navKeys = new Set();
+const navGlide = new THREE.Vector3(); // m/s sobre o chão
+const navOrbit = { theta: 0, phi: 0 }; // giro pendente (rad)
+const navZoom = { log: 0, x: 0, y: 0 }; // zoom pendente (ln da escala) e o ponto da tela que o ancora
+let navDragging = false;
+let navGesture = null; // dois dedos: 'pinch' (zoom + torção + mover) ou 'orbit' (girar/inclinar)
+let navTwist = 0;
+
+/** Ponto do chão (y = 0) sob um pixel da tela, ou null perto do/acima do horizonte. */
+function groundAt(x, y) {
+  const ray = new THREE.Vector3((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1, 0.5)
+    .unproject(camera).sub(camera.position).normalize();
+  if (ray.y > -NAV.minRaySlope) return null;
+  return ray.multiplyScalar(-camera.position.y / ray.y).add(camera.position);
+}
+
+/** Desloca câmera e alvo juntos, então ângulo e distância não mudam. */
+function shiftView(v) {
+  camera.position.add(v);
+  controls.target.add(v);
+}
+
+/** Ponto mais próximo de p dentro da área em que o centro da câmera pode ficar. */
+function clampToCampus(p) {
+  const m = NAV.boundsMargin;
+  return new THREE.Vector3(
+    THREE.MathUtils.clamp(p.x, campusView.minX - m, campusView.maxX + m),
+    THREE.MathUtils.clamp(p.y, 0, 40),
+    THREE.MathUtils.clamp(p.z, campusView.minZ - m, campusView.maxZ + m)
+  );
+}
+
+/** Após focar um prédio o alvo fica no meio dele; leva-o ao chão pela linha de visão (a imagem não muda). */
+function dropTargetToGround() {
+  if (controls.target.y < 0.01) return;
+  const p = groundAt(window.innerWidth / 2, window.innerHeight / 2);
+  if (!p || p.distanceTo(camera.position) > controls.maxDistance) return;
+  p.y = 0;
+  if (clampToCampus(p).equals(p)) controls.target.copy(p);
+}
+
+/** Move a câmera no plano: right/forward em metros, relativos a para onde ela aponta. */
+function planarVector(right, forward) {
+  const r = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  return new THREE.Vector3().crossVectors(Y_AXIS, r).normalize().multiplyScalar(forward).addScaledVector(r, right);
+}
+
+/** Move o mapa como se o chão fosse puxado do pixel (x0, y0) até (x1, y1). Retorna o passo em metros. */
+function dragGround(x0, y0, x1, y1) {
+  const step = new THREE.Vector3();
+  if (x0 === x1 && y0 === y1) return step;
+  const dist = controls.getDistance();
+  const mPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / window.innerHeight;
+  const from = groundAt(x0, y0);
+  const to = groundAt(x1, y1);
+  if (from && to) {
+    step.subVectors(from, to).clampLength(0, Math.hypot(x1 - x0, y1 - y0) * mPerPx * NAV.maxStepGain);
+  } else {
+    // Agarrou perto do horizonte: passo proporcional aos pixels, na escala do centro da tela
+    const sinPitch = (camera.position.y - controls.target.y) / dist;
+    step.copy(planarVector(-(x1 - x0) * mPerPx, ((y1 - y0) * mPerPx) / Math.max(sinPitch, 0.35)));
+  }
+  shiftView(step);
+  return step;
+}
+
+/** Aproxima (scale < 1) ou afasta mantendo fixo na tela o chão sob (x, y). False se já está no limite. */
+function zoomAt(x, y, scale) {
+  const dist = controls.getDistance();
+  const s = THREE.MathUtils.clamp(dist * scale, controls.minDistance, controls.maxDistance) / dist;
+  if (Math.abs(s - 1) < 1e-6) return false;
+  const anchor = groundAt(x, y) || controls.target.clone();
+  camera.position.sub(anchor).multiplyScalar(s).add(anchor);
+  controls.target.sub(anchor).multiplyScalar(s).add(anchor);
+  return true;
+}
+
+/** Gira a vista em torno do eixo vertical que passa pelo chão sob (x, y). */
+function twistAt(x, y, angle) {
+  const anchor = groundAt(x, y) || controls.target.clone();
+  camera.position.sub(anchor).applyAxisAngle(Y_AXIS, angle).add(anchor);
+  controls.target.sub(anchor).applyAxisAngle(Y_AXIS, angle).add(anchor);
+}
+
+/** Aplica já a pose à matriz da câmera, para o próximo cálculo do mesmo quadro partir dela. */
+function syncNavCamera() {
+  camera.lookAt(controls.target);
+  camera.updateMatrixWorld();
+}
+
+function stopNavMotion() {
+  navGlide.set(0, 0, 0);
+  navZoom.log = 0;
+  navOrbit.theta = navOrbit.phi = 0;
+}
+
+function commitNavPointer(p) {
+  p.px = p.x;
+  p.py = p.y;
+}
+
+// Ao entrar/sair um dedo, o gesto recomeça das posições atuais (sem salto)
+function restartNavGesture() {
+  navGesture = null;
+  navTwist = 0;
+  for (const p of navPointers.values()) {
+    p.sx = p.x;
+    p.sy = p.y;
+    commitNavPointer(p);
+  }
+}
+
+function navPointerDown(e) {
+  // No mouse, os outros botões e Ctrl/Shift + arrastar são giro (OrbitControls)
+  const touch = e.pointerType === 'touch';
+  if (!touch && (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey)) return;
+  navPointers.set(e.pointerId, { x: e.clientX, y: e.clientY, threshold: NAV.dragStart[touch ? 'touch' : 'mouse'] });
+  navDragging = navPointers.size > 1;
+  restartNavGesture();
+}
+
+function navPointerMove(e) {
+  const p = navPointers.get(e.pointerId);
+  if (!p) return;
+  p.x = e.clientX;
+  p.y = e.clientY;
+  if (!navDragging && Math.hypot(p.x - p.sx, p.y - p.sy) > p.threshold) {
+    navDragging = true;
+    restartNavGesture(); // começa daqui, sem o tranco do limiar
+  }
+}
+
+function navPointerUp(e, keepGlide) {
+  if (!navPointers.delete(e.pointerId)) return;
+  restartNavGesture();
+  if (!keepGlide) navGlide.set(0, 0, 0);
+}
+
+function twoFingerStep(a, b) {
+  if (!navGesture) {
+    // Decide o gesto pelos primeiros pixels e o mantém até um dedo sair
+    const ax = a.x - a.sx, ay = a.y - a.sy, bx = b.x - b.sx, by = b.y - b.sy;
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    const longest = Math.max(la, lb);
+    const dot = ax * bx + ay * by;
+    if (longest < 8) return;
+    if (Math.min(la, lb) > 0.4 * longest && dot > 0.7 * la * lb) navGesture = 'orbit'; // dedos lado a lado
+    else if (longest > 16 || dot < 0) navGesture = 'pinch';
+    else return;
+    commitNavPointer(a);
+    commitNavPointer(b);
+    return;
+  }
+  const x0 = (a.px + b.px) / 2, y0 = (a.py + b.py) / 2;
+  const x1 = (a.x + b.x) / 2, y1 = (a.y + b.y) / 2;
+  if (navGesture === 'orbit') {
+    const k = (2 * Math.PI) / window.innerHeight; // mesma sensibilidade do giro com o mouse
+    navOrbit.theta -= (x1 - x0) * k;
+    navOrbit.phi -= (y1 - y0) * k;
+  } else {
+    const d0 = Math.hypot(b.px - a.px, b.py - a.py);
+    const d1 = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d0 > 1 && d1 > 1) zoomAt(x0, y0, d0 / d1);
+    let twist = Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(b.py - a.py, b.px - a.px);
+    twist = Math.atan2(Math.sin(twist), Math.cos(twist));
+    // Pequenas torções involuntárias durante a pinça não giram o mapa
+    if (Math.abs(navTwist) < NAV.twistStart) navTwist += twist;
+    else twistAt(x0, y0, twist);
+    syncNavCamera();
+    dragGround(x0, y0, x1, y1);
+  }
+  commitNavPointer(a);
+  commitNavPointer(b);
+}
+
+function applyNavOrbit(dt) {
+  if (Math.abs(navOrbit.theta) + Math.abs(navOrbit.phi) < 1e-5) {
+    navOrbit.theta = navOrbit.phi = 0;
+    return;
+  }
+  const k = 1 - Math.exp(-dt * NAV.orbitEase);
+  const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  offset.theta += navOrbit.theta * k;
+  offset.phi = THREE.MathUtils.clamp(offset.phi + navOrbit.phi * k, 0.01, controls.maxPolarAngle);
+  camera.position.setFromSpherical(offset).add(controls.target);
+  navOrbit.theta *= 1 - k;
+  navOrbit.phi *= 1 - k;
+}
+
+/** Um passo de navegação por quadro (dt em segundos). */
+function updateNavigation(dt) {
+  const fingers = [...navPointers.values()];
+  const dragging = navDragging && fingers.length > 0;
+  if (!dragging && !navKeys.size && !navZoom.log && !navOrbit.theta && !navOrbit.phi && !navGlide.lengthSq()) return;
+  syncNavCamera();
+  dropTargetToGround();
+  const dist = controls.getDistance();
+
+  if (dragging) {
+    if (fingers.length === 1) {
+      const p = fingers[0];
+      const velocity = dragGround(p.px, p.py, p.x, p.y).divideScalar(dt);
+      commitNavPointer(p);
+      // Velocidade suavizada: se o dedo parar antes de soltar, o mapa também para
+      navGlide.lerp(velocity, 1 - Math.exp(-dt * 25)).clampLength(0, dist * NAV.maxGlide);
+    } else if (fingers.length === 2) {
+      twoFingerStep(fingers[0], fingers[1]);
+    }
+  } else {
+    if (navKeys.size) {
+      let right = 0, forward = 0;
+      for (const code of navKeys) {
+        right += NAV_KEYS[code][0];
+        forward += NAV_KEYS[code][1];
+      }
+      const velocity = planarVector(right, forward).normalize().multiplyScalar(dist * NAV.keySpeed);
+      navGlide.lerp(velocity, 1 - Math.exp(-dt * 10));
+    } else {
+      navGlide.multiplyScalar(Math.exp(-dt * NAV.glideDecay));
+      if (navGlide.length() < dist * 0.004) navGlide.set(0, 0, 0);
+    }
+    shiftView(navGlide.clone().multiplyScalar(dt));
+  }
+
+  if (navZoom.log) {
+    syncNavCamera();
+    const part = Math.abs(navZoom.log) < 0.002 ? navZoom.log : navZoom.log * (1 - Math.exp(-dt * NAV.zoomEase));
+    navZoom.log = zoomAt(navZoom.x, navZoom.y, Math.exp(part)) ? navZoom.log - part : 0;
+  }
+  applyNavOrbit(dt);
+  shiftView(clampToCampus(controls.target).sub(controls.target));
+}
+
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cameraTargetAnim = null;
+  const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);
+  // ctrlKey = pinça no trackpad (deltas pequenos)
+  const amount = THREE.MathUtils.clamp(px * (e.ctrlKey ? 0.01 : 0.0016), -0.35, 0.35);
+  if (amount * navZoom.log < 0) navZoom.log = 0; // inverteu o sentido: responde na hora
+  navZoom.log = THREE.MathUtils.clamp(navZoom.log + amount, -1.5, 1.5);
+  navZoom.x = e.clientX;
+  navZoom.y = e.clientY;
+}, { passive: false });
+
+window.addEventListener('keydown', (e) => {
+  if (!NAV_KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey || lbState) return;
+  if (e.target.closest?.('input, textarea, select, .sheet')) return;
+  e.preventDefault();
+  cameraTargetAnim = null;
+  navKeys.add(e.code);
 });
+window.addEventListener('keyup', (e) => navKeys.delete(e.code));
+window.addEventListener('blur', () => navKeys.clear());
 
 function resetCamera() {
   const { pos, target } = overviewPose();
@@ -1997,6 +2269,7 @@ function resetCamera() {
 // Visão geral do campus, sem animação (usada ao carregar)
 function setOverviewCamera() {
   cameraTargetAnim = null;
+  stopNavMotion();
   const { pos, target } = overviewPose();
   camera.position.copy(pos);
   controls.target.copy(target);
@@ -2004,6 +2277,7 @@ function setOverviewCamera() {
 }
 
 function animateCameraTo(pos, target) {
+  stopNavMotion();
   cameraTargetAnim = { pos, target, progress: 0 };
 }
 
@@ -2761,6 +3035,14 @@ function pickBuilding() {
 renderer.domElement.addEventListener('pointermove', (e) => {
   // Em telas touch, não exibir tooltip flutuante nem fazer raycast contínuo de hover
   if (e.pointerType !== 'mouse') return;
+  // Arrastando a câmera: sem destaque de prédio (evita um raycast a cada movimento)
+  if (e.buttons) {
+    if (hoveredMesh && hoveredMesh !== selectedMesh) paintBuilding(hoveredMesh, hoveredMesh.userData.baseMat);
+    hoveredMesh = null;
+    tooltip.classList.add('hidden');
+    renderer.domElement.style.cursor = 'grabbing';
+    return;
+  }
 
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -2796,12 +3078,17 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (activePointers.size > 1) wasMultiTouch = true;
   pointerDownPos = { x: e.clientX, y: e.clientY };
   cameraTargetAnim = null;
+  stopNavMotion();
+  navPointerDown(e);
   if (document.activeElement === searchInput || document.body.classList.contains('search-open')) {
     closeMobileSearch();
   }
 });
 
+renderer.domElement.addEventListener('pointermove', navPointerMove);
+
 renderer.domElement.addEventListener('pointercancel', (e) => {
+  navPointerUp(e, false);
   activePointers.delete(e.pointerId);
   if (activePointers.size === 0) wasMultiTouch = false;
 });
@@ -2809,12 +3096,15 @@ renderer.domElement.addEventListener('pointercancel', (e) => {
 renderer.domElement.addEventListener('pointerup', (e) => {
   activePointers.delete(e.pointerId);
   const multi = wasMultiTouch;
+  navPointerUp(e, !multi); // inércia só no arrasto com um dedo ou com o mouse
+  if (e.pointerType === 'mouse') renderer.domElement.style.cursor = 'grab';
   if (activePointers.size === 0) wasMultiTouch = false;
-  if (multi) return; // ignora fim de pinch-to-zoom / pan com 2 dedos
+  if (multi) return; // ignora fim de gesto com 2 dedos
+  if (e.button !== 0) return; // botões direito e do meio só giram
 
   const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-  const tapTolerance = e.pointerType === 'mouse' ? 5 : 12;
-  if (moved > tapTolerance) return; // ignorar arrasto de câmera
+  const tapTolerance = NAV.dragStart[e.pointerType === 'touch' ? 'touch' : 'mouse'];
+  if (navDragging || moved > tapTolerance) return; // ignorar arrasto de câmera
 
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -2929,8 +3219,13 @@ window.addEventListener('resize', handleResize);
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
 // --- Loop de renderização ---
+let lastFrameTime = performance.now();
 function animate() {
   requestAnimationFrame(animate);
+  const now = performance.now();
+  const dt = THREE.MathUtils.clamp((now - lastFrameTime) / 1000, 0.001, 0.1);
+  lastFrameTime = now;
+  updateNavigation(dt);
   if (cameraTargetAnim) {
     camera.position.lerp(cameraTargetAnim.pos, 0.08);
     controls.target.lerp(cameraTargetAnim.target, 0.08);
