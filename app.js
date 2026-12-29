@@ -2313,7 +2313,7 @@ function updateNavigation(dt) {
   shiftView(clampToCampus(controls.target).sub(controls.target));
 }
 
-renderer.domElement.addEventListener('wheel', (e) => {
+function zoomByWheel(e) {
   e.preventDefault();
   cameraTargetAnim = null;
   const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);
@@ -2323,7 +2323,37 @@ renderer.domElement.addEventListener('wheel', (e) => {
   navZoom.log = THREE.MathUtils.clamp(navZoom.log + amount, -1.5, 1.5);
   navZoom.x = e.clientX;
   navZoom.y = e.clientY;
-}, { passive: false });
+}
+renderer.domElement.addEventListener('wheel', zoomByWheel, { passive: false });
+
+// O cartão do bloco pode abrir embaixo do cursor logo após o clique no mapa. Enquanto o mouse não
+// se mexer, a roda continua sendo do mapa; senão a câmera pareceria presa no zoom do prédio.
+const wheelOwner = { map: false, x: NaN, y: NaN };
+function trackWheelOwner(e) {
+  // O navegador pode reemitir o movimento quando a página muda sob um cursor parado
+  if (e.type === 'pointermove' && e.clientX === wheelOwner.x && e.clientY === wheelOwner.y) return;
+  wheelOwner.map = e.target === renderer.domElement;
+  wheelOwner.x = e.clientX;
+  wheelOwner.y = e.clientY;
+}
+window.addEventListener('pointermove', trackWheelOwner, { passive: true });
+window.addEventListener('pointerdown', trackWheelOwner, { passive: true });
+
+/** Há conteúdo rolável entre o elemento e o painel que o contém? */
+function hasScrollableContent(el, panel) {
+  for (; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+    if (el === panel) return false;
+  }
+  return false;
+}
+
+// Sobre os painéis, a roda rola a lista se houver o que rolar; caso contrário, dá zoom no mapa
+for (const panel of document.querySelectorAll('.hud-panel')) {
+  panel.addEventListener('wheel', (e) => {
+    if (wheelOwner.map || !hasScrollableContent(e.target, panel)) zoomByWheel(e);
+  }, { passive: false });
+}
 
 window.addEventListener('keydown', (e) => {
   if (!NAV_KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey || lbState) return;
