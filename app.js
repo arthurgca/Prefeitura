@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as XLSX from 'xlsx';
 
 const CAMPUSES = {
   sede: {
@@ -30,15 +29,39 @@ const isDesktopLayout = () => desktopMq.matches;
 const isMobileLayout = () => !desktopMq.matches;
 const isHighEndDesktop = desktopMq.matches && finePointerMq.matches;
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  console.error('Falha ao inicializar WebGL:', err);
+  const msg = document.createElement('div');
+  msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#f8fafc;background:#0f172a;font-size:1rem;z-index:100;';
+  msg.textContent = 'Seu navegador ou dispositivo não suporta WebGL para exibir o mapa 3D.';
+  document.body.appendChild(msg);
+  throw err;
+}
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, isHighEndDesktop ? 2 : 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Sol e geometria do campus são estáticos: gera o shadow map sob demanda em vez de 60x por segundo
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 container.appendChild(renderer.domElement);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+
+let webglContextLost = false;
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  webglContextLost = true;
+  const statsEl = document.getElementById('stats');
+  if (statsEl) statsEl.textContent = 'Contexto gráfico pausado. Recarregue a página se o mapa não voltar.';
+}, false);
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  webglContextLost = false;
+  renderer.shadowMap.needsUpdate = true;
+}, false);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -89,6 +112,9 @@ envSky.material.uniforms.sunPosition.value.copy(sunDir);
 envScene.add(envSky);
 scene.environment = pmrem.fromScene(envScene).texture;
 scene.environmentIntensity = 0.42;
+envSky.geometry.dispose();
+envSky.material.dispose();
+pmrem.dispose();
 
 // --- Luzes (ambiente mais baixo = sombras com mais contraste) ---
 const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x9a8a6a, 0.32);
@@ -114,19 +140,23 @@ scene.add(dirLight);
 // --- Texturas PBR (ambientCG, CC0) em ./mapas/texturas/pbr/<id>/ ---
 const PBR_DIR = './mapas/texturas/pbr';
 const pbrLoader = new THREE.TextureLoader();
+const pbrTextureCache = new Map();
 function loadPbrTexture(id, file, repeat, srgb = false) {
+  const key = `${id}/${file}:${repeat}:${srgb ? 1 : 0}`;
+  if (pbrTextureCache.has(key)) return pbrTextureCache.get(key);
   const t = pbrLoader.load(`${PBR_DIR}/${id}/${file}`);
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   t.anisotropy = MAX_ANISO;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  pbrTextureCache.set(key, t);
   return t;
 }
 /** repeat: 1 para geometrias com UV já em "ladrilhos"; 1/tamanho(m) para UV em metros. */
-function makePbrMaterial(id, { repeat = 1, color = 0xffffff, normalScale = 1, roughness = 1, ...rest } = {}) {
+function makePbrMaterial(id, { repeat = 1, color = 0xffffff, normalScale = 1, roughness = 1, useMap = true, ...rest } = {}) {
   return new THREE.MeshStandardMaterial({
-    map: loadPbrTexture(id, 'color.jpg', repeat, true),
+    map: useMap ? loadPbrTexture(id, 'color.jpg', repeat, true) : null,
     normalMap: loadPbrTexture(id, 'normal.jpg', repeat),
     roughnessMap: loadPbrTexture(id, 'roughness.jpg', repeat),
     normalScale: new THREE.Vector2(normalScale, normalScale),
@@ -139,9 +169,8 @@ function makePbrMaterial(id, { repeat = 1, color = 0xffffff, normalScale = 1, ro
 
 // --- Chão base: entorno urbano (fora do campus) ---
 const GROUND_SIZE = 9000;
-// Cor clara e quente; da textura só aproveita o relevo e a rugosidade (a cor média dela é escura demais)
-const groundMat = makePbrMaterial('Asphalt033', { repeat: GROUND_SIZE / 14, color: 0xc4bcab, normalScale: 0.5 });
-groundMat.map = null;
+// Cor clara e quente; da textura só aproveita o relevo e a rugosidade (sem baixar color.jpg)
+const groundMat = makePbrMaterial('Asphalt033', { repeat: GROUND_SIZE / 14, color: 0xc4bcab, normalScale: 0.5, useMap: false });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), groundMat);
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.2;
@@ -237,6 +266,8 @@ function officialDisplayName(entries) {
 // As fotos de fachada (predios.json + mapas/texturas/predios/) ficam guardadas para depois:
 // basta trocar para true para religar.
 const USE_FACADE_TEXTURES = false;
+const FLOOR_HEIGHT = 3.6;
+const NEUTRAL_MODULE_WIDTH = 4;
 
 // --- Acabamento procedural (shaders) ---
 // Ruído de valor barato, usado no chão (quebra a repetição) e nada mais
@@ -333,8 +364,6 @@ const plainBuildingMat = [matRoofPlain, matWallPlain]; // grupos do ExtrudeGeome
 // --- Fachadas por prédio (configuradas em ./mapas/texturas/predios.json) ---
 // Só prédios com foto confirmada recebem imagem real; os demais usam a fachada neutra gerada abaixo.
 const FACADE_CONFIG_URL = './mapas/texturas/predios.json';
-const FLOOR_HEIGHT = 3.6;
-const NEUTRAL_MODULE_WIDTH = 4;
 let facadeConfig = { estilos: {}, predios: [] };
 const facadeByOsmId = new Map();
 const facadeByName = new Map();
@@ -540,15 +569,13 @@ function getFacadeCredits(entry) {
   return [...credits];
 }
 
-// Texturas recortadas por UV diretamente de ./mapas/texturas/fachadas/Entrada.png (1716x630)
-function loadCroppedTexture(path, x0, y0, x1, y1, imgW, imgH) {
+// Texturas recortadas da portaria principal (originadas de Entrada.png)
+function loadGateTexture(path) {
   const tex = textureLoader.load(path);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.anisotropy = MAX_ANISO;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set((x1 - x0) / imgW, (y1 - y0) / imgH);
-  tex.offset.set(x0 / imgW, 1 - y1 / imgH);
   return tex;
 }
 
@@ -557,11 +584,11 @@ const entradaBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d3582, roughne
 const entradaGlassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.6 });
 
 const entradaLeftFrontTex = new THREE.MeshStandardMaterial({
-  map: loadCroppedTexture('./mapas/texturas/fachadas/Entrada.png', 348, 206, 596, 360, 1716, 630),
+  map: loadGateTexture('./mapas/texturas/fachadas/entrada_esq.jpg'),
   roughness: 0.65
 });
 const entradaRightFrontTex = new THREE.MeshStandardMaterial({
-  map: loadCroppedTexture('./mapas/texturas/fachadas/Entrada.png', 1326, 202, 1584, 368, 1716, 630),
+  map: loadGateTexture('./mapas/texturas/fachadas/entrada_dir.jpg'),
   roughness: 0.65
 });
 
@@ -578,24 +605,24 @@ const matPortariaRoofTextured = entradaWhiteMat;
 const matPortariaGuardTextured = entradaBlueMat;
 
 // --- Pisos (texturas PBR fotográficas CC0) ---
-// Ruas e calçadas: UV já em "ladrilhos" (addRoadRibbon divide por tileSizeMeters) -> repeat 1.
-// Áreas (ShapeGeometry): UV em metros -> repeat 1/tamanho do ladrilho.
+// Todas as texturas PBR de vias e áreas usam repeat 1 para compartilhar os mesmos objetos de textura
+// na GPU; a escala em metros vai nas UVs (addRoadRibbon e ShapeGeometry em loadCampus).
 const COBBLE_TILE = 1.6;   // m por repetição do paralelepípedo
 const SIDEWALK_TILE = 3.0;
 const ASPHALT_TILE = 7.0;
 const matCobbleRoad = makePbrMaterial('PavingStones070', { color: 0xe7e1d6, normalScale: 1.2 });
-const matCobbleParking = makePbrMaterial('PavingStones070', { repeat: 1 / COBBLE_TILE, color: 0xdcd6ca, normalScale: 1.1 });
+const matCobbleParking = makePbrMaterial('PavingStones070', { color: 0xdcd6ca, normalScale: 1.1 });
 const matSidewalk = makePbrMaterial('PavingStones136', { color: 0xe2ddd3, normalScale: 0.8 });
 const matAsphaltRoad = makePbrMaterial('Road012A', { color: 0xb5b5b5, normalScale: 0.8 });
 const matYellowCurb = new THREE.MeshStandardMaterial({ color: 0xd4a72c, roughness: 0.82 });
 
-// Pisos de áreas (UV em metros)
-const matCampusGround = makePbrMaterial('Ground037', { repeat: 1 / 13, color: 0xd8cfae, normalScale: 0.9 });
+// Pisos de áreas (escala de ladrilho aplicada nas UVs da ShapeGeometry)
+const matCampusGround = makePbrMaterial('Ground037', { color: 0xd8cfae, normalScale: 0.9 });
 const matConcrete = new THREE.MeshStandardMaterial({ color: 0xcfccc4, roughness: 0.95, metalness: 0 });
-const matGrass = makePbrMaterial('Grass004', { repeat: 1 / 4, color: 0xc9cf98, normalScale: 0.8 });
-const matWood = makePbrMaterial('Grass004', { repeat: 1 / 4, color: 0x8f9e62, normalScale: 0.8 });
-const matScrub = makePbrMaterial('Ground037', { repeat: 1 / 6, color: 0xb7b48c, normalScale: 0.9 });
-const matPitchGrass = makePbrMaterial('Grass004', { repeat: 1 / 3, color: 0xa9c98a, normalScale: 0.5 });
+const matGrass = makePbrMaterial('Grass004', { color: 0xc9cf98, normalScale: 0.8 });
+const matWood = makePbrMaterial('Grass004', { color: 0x8f9e62, normalScale: 0.8 });
+const matScrub = makePbrMaterial('Ground037', { color: 0xb7b48c, normalScale: 0.9 });
+const matPitchGrass = makePbrMaterial('Grass004', { color: 0xa9c98a, normalScale: 0.5 });
 enhanceGroundMaterial(matCampusGround, { patch: 0.14, dry: 0.25 });
 enhanceGroundMaterial(matGrass, { patch: 0.2, dry: 0.4 });
 enhanceGroundMaterial(matWood, { patch: 0.18, dry: 0.2 });
@@ -636,30 +663,37 @@ const matRoadMarkings = new THREE.MeshStandardMaterial({
   polygonOffsetUnits: -2
 });
 
-// Piso de cada área do OSM (null = não desenhar). y evita sobreposição entre camadas.
+// Piso de cada área do OSM (null = não desenhar). y evita sobreposição; tile = tamanho do ladrilho (m).
 function pickAreaMaterial(props) {
   if (props.natural === 'water' || props.water) return { mat: matWater, y: 0.05 };
-  if (props.amenity === 'university') return { mat: matCampusGround, y: 0.01 };
-  if (props.amenity === 'parking') return { mat: matCobbleParking, y: 0.08 };
+  if (props.amenity === 'university') return { mat: matCampusGround, y: 0.01, tile: 13 };
+  if (props.amenity === 'parking') return { mat: matCobbleParking, y: 0.08, tile: COBBLE_TILE };
   // Pisos de pedestre (áreas cimentadas/pavimentadas): logo abaixo das calçadas (0.11)
   if (props['area:highway'] || (props.highway === 'pedestrian' && props.area === 'yes')) {
-    return { mat: props.surface === 'concrete' ? matConcrete : matSidewalk, y: 0.09 };
+    return props.surface === 'concrete'
+      ? { mat: matConcrete, y: 0.09 }
+      : { mat: matSidewalk, y: 0.09, tile: SIDEWALK_TILE };
   }
-  if (props.leisure === 'track') return { mat: props.surface === 'grass' ? matPitchGrass : matTrack, y: 0.06 };
+  if (props.leisure === 'track') {
+    return props.surface === 'grass'
+      ? { mat: matPitchGrass, y: 0.06, tile: 3 }
+      : { mat: matTrack, y: 0.06 };
+  }
   if (props.leisure === 'pitch' || props.sport) {
-    if (props.surface === 'grass' || (!props.surface && props.sport === 'soccer')) return { mat: matPitchGrass, y: 0.07 };
+    if (props.surface === 'grass' || (!props.surface && props.sport === 'soccer')) return { mat: matPitchGrass, y: 0.07, tile: 3 };
     if (props.surface === 'dirt') return { mat: matPitchDirt, y: 0.07 };
     if (props.surface === 'sand') return { mat: matPitchSand, y: 0.07 };
     return { mat: matCourt, y: 0.07 };
   }
-  if (props.natural === 'wood') return { mat: matWood, y: 0.04 };
-  if (props.natural === 'scrub') return { mat: matScrub, y: 0.04 };
-  if (props.leisure || props.landuse === 'grass' || props.landuse === 'meadow') return { mat: matGrass, y: 0.04 };
+  if (props.natural === 'wood') return { mat: matWood, y: 0.04, tile: 4 };
+  if (props.natural === 'scrub') return { mat: matScrub, y: 0.04, tile: 6 };
+  if (props.leisure || props.landuse === 'grass' || props.landuse === 'meadow') return { mat: matGrass, y: 0.04, tile: 4 };
   return null;
 }
 
 // Constrói uma malha 3D contínua de rua (com juntas arredondadas e meio-fio opcional)
-function addRoadRibbon(pts, width, yLevel, material, tileSizeMeters, withYellowCurb = false, stretchU = false, withJoints = true, curbKeep = null) {
+// Quando `batches` é passado, acumula as geometrias por material para mesclar em poucos draw calls.
+function addRoadRibbon(pts, width, yLevel, material, tileSizeMeters, withYellowCurb = false, stretchU = false, withJoints = true, curbKeep = null, batches = null) {
   if (pts.length < 2) return;
 
   const positions = [];
@@ -758,9 +792,14 @@ function addRoadRibbon(pts, width, yLevel, material, tileSizeMeters, withYellowC
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.receiveShadow = true;
-    campusGroup.add(mesh);
+    if (batches) {
+      if (!batches.byMat.has(material)) batches.byMat.set(material, []);
+      batches.byMat.get(material).push(geo);
+    } else {
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.receiveShadow = true;
+      campusGroup.add(mesh);
+    }
   }
 
   if (curbPositions.length > 0) {
@@ -768,9 +807,36 @@ function addRoadRibbon(pts, width, yLevel, material, tileSizeMeters, withYellowC
     cGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPositions, 3));
     cGeo.setAttribute('normal', new THREE.Float32BufferAttribute(curbNormals, 3));
     cGeo.setIndex(curbIndices);
-    const cMesh = new THREE.Mesh(cGeo, matYellowCurb);
-    cMesh.receiveShadow = true;
-    campusGroup.add(cMesh);
+    if (batches) {
+      batches.curbs.push(cGeo);
+    } else {
+      const cMesh = new THREE.Mesh(cGeo, matYellowCurb);
+      cMesh.receiveShadow = true;
+      campusGroup.add(cMesh);
+    }
+  }
+}
+
+// Mescla todas as geometrias de vias e meios-fios por material (reduz ~250 draw calls para ~5)
+function finishRoadBatches(batches) {
+  for (const [mat, geos] of batches.byMat) {
+    if (!geos.length) continue;
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (merged) {
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.receiveShadow = true;
+      campusGroup.add(mesh);
+    }
+  }
+  if (batches.curbs.length) {
+    const mergedCurbs = mergeGeometries(batches.curbs, false);
+    batches.curbs.forEach((g) => g.dispose());
+    if (mergedCurbs) {
+      const cMesh = new THREE.Mesh(mergedCurbs, matYellowCurb);
+      cMesh.receiveShadow = true;
+      campusGroup.add(cMesh);
+    }
   }
 }
 
@@ -1285,9 +1351,9 @@ function addEntranceGateSede() {
 
   // 0. Largo de paralelepípedos na entrada da portaria (igual à foto Entrada.png)
   const plazaGeo = new THREE.PlaneGeometry(36, 26);
-  // UV em metros, para usar o mesmo paralelepípedo dos estacionamentos
+  // UV em ladrilhos (repeat = 1 no material compartilhado com as ruas de paralelepípedo)
   const plazaUv = plazaGeo.attributes.uv;
-  for (let i = 0; i < plazaUv.count; i++) plazaUv.setXY(i, plazaUv.getX(i) * 36, plazaUv.getY(i) * 26);
+  for (let i = 0; i < plazaUv.count; i++) plazaUv.setXY(i, (plazaUv.getX(i) * 36) / COBBLE_TILE, (plazaUv.getY(i) * 26) / COBBLE_TILE);
   const plaza = new THREE.Mesh(plazaGeo, matCobbleParking);
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(0, 0.14, 5);
@@ -1881,6 +1947,11 @@ async function loadCampus(campusKey) {
         if (area) {
           const shape = createPolygonShape(ring, cfg.center);
           const geo = new THREE.ShapeGeometry(shape); // UV em metros
+          if (area.tile) {
+            const uv = geo.attributes.uv;
+            const inv = 1 / area.tile;
+            for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * inv, uv.getY(k) * inv);
+          }
           geo.rotateX(-Math.PI / 2);
           const mesh = new THREE.Mesh(geo, area.mat);
           mesh.position.y = area.y;
@@ -1918,25 +1989,27 @@ async function loadCampus(campusKey) {
       if (road.isCampusCobble && road.hasCurb) veg.campusRoads.push({ pts: road.pts, halfW: road.width / 2 });
     }
 
-    // 3. Vias em 3D: paralelepípedos da universidade, calçadas e avenidas externas
+    // 3. Vias em 3D: paralelepípedos da universidade, calçadas e avenidas externas (mescladas por material)
+    const roadBatches = { byMat: new Map(), curbs: [] };
     for (const road of roadDefs) {
       const { pts, width } = road;
       const curbKeep = (x, z) =>
         !veg.roadGrid.hits(x, z, -0.2, road.id) && Math.hypot(x - PORTARIA_POS.x, z - PORTARIA_POS.z) > 19;
       if (road.isFoot) {
-        addRoadRibbon(pts, width, 0.11, matSidewalk, SIDEWALK_TILE, false, false);
+        addRoadRibbon(pts, width, 0.11, matSidewalk, SIDEWALK_TILE, false, false, true, null, roadBatches);
       } else if (road.isMainAsphalt) {
-        addRoadRibbon(pts, width, 0.16, matAsphaltRoad, ASPHALT_TILE, false, false);
-        addRoadRibbon(pts, width, 0.165, matRoadMarkings, 9.0, false, true, false); // faixas pintadas
+        addRoadRibbon(pts, width, 0.16, matAsphaltRoad, ASPHALT_TILE, false, false, true, null, roadBatches);
+        addRoadRibbon(pts, width, 0.165, matRoadMarkings, 9.0, false, true, false, null, roadBatches); // faixas pintadas
       } else if (road.isCampusCobble) {
         // Ruas internas da UFCG: paralelepípedos com meio-fio amarelo característico
-        addRoadRibbon(pts, width, 0.15, matCobbleRoad, COBBLE_TILE, road.hasCurb, false, true, curbKeep);
+        addRoadRibbon(pts, width, 0.15, matCobbleRoad, COBBLE_TILE, road.hasCurb, false, true, curbKeep, roadBatches);
       } else {
         // Ruas residenciais do entorno (paralelepípedo sem meio-fio amarelo)
-        addRoadRibbon(pts, width, 0.14, matCobbleRoad, COBBLE_TILE, false, false);
+        addRoadRibbon(pts, width, 0.14, matCobbleRoad, COBBLE_TILE, false, false, true, null, roadBatches);
       }
       roadCount++;
     }
+    finishRoadBatches(roadBatches);
 
     finishBuildingDressing(dress);
     if (veg.campusRing) addVegetation(veg);
@@ -1947,10 +2020,11 @@ async function loadCampus(campusKey) {
       `${cfg.label} · ${buildingCount} prédios · ${roadCount} vias`;
     if (campusRingXZ) fitViewToCampus(campusRingXZ);
     setOverviewCamera();
+    renderer.shadowMap.needsUpdate = true;
   } catch (err) {
     console.error(err);
     document.getElementById('stats').textContent =
-      'Erro ao carregar GeoJSON. Abra via servidor HTTP local (ex: python -m http.server).';
+      'Não foi possível carregar o mapa. Recarregue a página ou tente novamente em instantes.';
   }
 }
 
@@ -2540,8 +2614,11 @@ async function loadObras() {
       return;
     }
 
-    // Fallback estático fora do Docker: lê ./dados/obras.xlsx via SheetJS
-    const res = await fetch(obrasUrl, { cache: 'no-store' });
+    // Fallback estático fora do Docker: carrega SheetJS sob demanda para ler ./dados/obras.xlsx
+    const [res, XLSX] = await Promise.all([
+      fetch(obrasUrl, { cache: 'no-store' }),
+      import('xlsx')
+    ]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const wb = XLSX.read(await res.arrayBuffer(), { type: 'array' });
     const ws = wb.Sheets[obrasSheetName] || wb.Sheets[wb.SheetNames[0]];
@@ -3220,15 +3297,40 @@ window.addEventListener('orientationchange', () => setTimeout(handleResize, 120)
 
 // --- Loop de renderização ---
 let lastFrameTime = performance.now();
+let rafId = null;
+
+function scheduleFrame() {
+  if (rafId === null && !document.hidden) {
+    lastFrameTime = performance.now();
+    rafId = requestAnimationFrame(animate);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  } else {
+    scheduleFrame();
+  }
+});
+
 function animate() {
-  requestAnimationFrame(animate);
+  rafId = null;
+  if (document.hidden) return;
+  rafId = requestAnimationFrame(animate);
+  if (webglContextLost) return;
+
   const now = performance.now();
   const dt = THREE.MathUtils.clamp((now - lastFrameTime) / 1000, 0.001, 0.1);
   lastFrameTime = now;
   updateNavigation(dt);
   if (cameraTargetAnim) {
-    camera.position.lerp(cameraTargetAnim.pos, 0.08);
-    controls.target.lerp(cameraTargetAnim.target, 0.08);
+    const k = 1 - Math.exp(-dt * 5.2);
+    camera.position.lerp(cameraTargetAnim.pos, k);
+    controls.target.lerp(cameraTargetAnim.target, k);
     if (
       camera.position.distanceTo(cameraTargetAnim.pos) < 0.8 &&
       controls.target.distanceTo(cameraTargetAnim.target) < 0.8
@@ -3238,7 +3340,7 @@ function animate() {
   }
   controls.update();
   updateRoofLabels();
-  const pulse = (performance.now() % 1600) / 1600;
+  const pulse = (now % 1600) / 1600;
   for (const m of obraMarkers) {
     const ring = m.userData.ring;
     if (!ring || !ring.visible) continue;
@@ -3251,4 +3353,4 @@ function animate() {
 Promise.all([loadOfficialNames(), loadObras(), USE_FACADE_TEXTURES ? loadFacadeConfig() : Promise.resolve()])
   .then(() => loadCampus('sede'))
   .then(applyObrasToMap);
-animate();
+scheduleFrame();

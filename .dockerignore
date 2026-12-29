@@ -14,4 +14,8 @@ mapas/texturas/sede_streets.png
 mapas/texturas/ccbs_streets.png
 mapas/texturas/streets_meta.json
 mapas/texturas/fachada_reitoria.jpg
+mapas/texturas/fachadas/Entrada.png
 mapas/texturas/fachadas/*.jpg
+!mapas/texturas/fachadas/entrada_*.jpg
+mapas/texturas/pbr/Asphalt033/color.jpg
+test_*.py

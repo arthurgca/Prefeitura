@@ -9,6 +9,7 @@ quando a variável não está configurada.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -16,6 +17,8 @@ import mimetypes
 import os
 import posixpath
 import re
+import signal
+import sys
 import threading
 import time
 import urllib.error
@@ -23,6 +26,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+from email.utils import formatdate
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,7 +44,22 @@ ALLOWED_EXACT_PATHS = frozenset({
 ALLOWED_PREFIXES = (
     "/mapas/",
     "/dados/fotos/",
+    "/vendor/",
 )
+
+# Extensões elegíveis para compressão gzip transparente
+COMPRESSIBLE_EXTS = frozenset({
+    ".html",
+    ".css",
+    ".js",
+    ".mjs",
+    ".json",
+    ".geojson",
+    ".svg",
+    ".txt",
+})
+GZIP_MIN_BYTES = 1024
+MAX_STATIC_GZIP_BYTES = 4 * 1024 * 1024  # 4 MB por arquivo estático comprimido em cache
 
 # Limites defensivos contra arquivos excessivos / zip bombs
 MAX_XLSX_BYTES = 25 * 1024 * 1024          # 25 MB para a planilha inteira
@@ -80,15 +99,22 @@ DISPIMG_FORMULA_RE = re.compile(r'DISPIMG\(\s*"([^"]+)"', re.IGNORECASE)
 
 DEFAULT_CSP = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.sheetjs.com; "
+    "script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' https: data: blob:; "
-    "connect-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com; "
+    "connect-src 'self'; "
     "font-src 'self'; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "frame-ancestors 'self'"
 )
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")
 
 
 def load_dotenv(path: Path) -> None:
@@ -116,15 +142,19 @@ GOOGLE_SHEETS_URL = os.environ.get("GOOGLE_SHEETS_URL", "").strip()
 OBRAS_SHEET_NAME = os.environ.get("OBRAS_SHEET_NAME", "Obras").strip() or "Obras"
 SHEETS_CACHE_SECONDS = max(0, int(os.environ.get("SHEETS_CACHE_SECONDS", "60")))
 SHEETS_TIMEOUT_SECONDS = max(5, int(os.environ.get("SHEETS_TIMEOUT_SECONDS", "20")))
+ALLOW_SAMPLE_FALLBACK = _env_bool("ALLOW_SAMPLE_FALLBACK", True)
+SOCKET_TIMEOUT_SECONDS = max(5, int(os.environ.get("SOCKET_TIMEOUT_SECONDS", "15")))
 
 
 def normalize_google_sheets_url(raw_url: str) -> str:
-    """Converte links comuns do Google Sheets para URL de download em .xlsx (ou mantém .csv)."""
+    """Converte links comuns do Google Sheets para URL HTTPS de download em .xlsx (ou mantém .csv)."""
     url = raw_url.strip()
     if not url:
         return ""
 
     parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise ValueError("GOOGLE_SHEETS_URL deve usar exclusivamente o protocolo https:// com um host válido.")
     host = parsed.netloc.lower()
     if "docs.google.com" not in host or "/spreadsheets/" not in parsed.path:
         return url
@@ -631,6 +661,13 @@ def parse_xlsx_obras(
 
 RESOLVED_SHEETS_URL = normalize_google_sheets_url(GOOGLE_SHEETS_URL)
 
+# Garante MIME types corretos mesmo em imagens Alpine mínimas (sem /etc/mime.types)
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("application/javascript", ".mjs")
+mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("application/geo+json", ".geojson")
+mimetypes.add_type("image/webp", ".webp")
+
 _cache_lock = threading.Lock()
 _fetch_lock = threading.Lock()
 _cache: dict[str, object] = {
@@ -639,6 +676,30 @@ _cache: dict[str, object] = {
     "expires_at": 0.0,
     "local_mtime": -1.0,
 }
+
+_gzip_cache_lock = threading.Lock()
+_gzip_cache: dict[tuple[str, int, int], tuple[bytes, str]] = {}
+MAX_GZIP_CACHE_ENTRIES = 64
+
+
+def _public_source_label() -> str:
+    if RESOLVED_SHEETS_URL:
+        return "Planilha oficial — Prefeitura Universitária"
+    return "Dados de demonstração"
+
+
+def _stale_fallback_or_raise(log_msg: str, client_msg: str, exc: Exception | None = None) -> list[dict[str, object]]:
+    """Registra o erro completo no servidor e devolve cache anterior quando disponível."""
+    print(f"[Obras PU-UFCG] AVISO: {log_msg}", file=sys.stderr, flush=True)
+    with _cache_lock:
+        if _cache["rows"] is not None:
+            # Cooldown curto para não sobrecarregar o Google Sheets durante instabilidades
+            backoff = min(max(SHEETS_CACHE_SECONDS, 15), 30)
+            _cache["expires_at"] = time.monotonic() + backoff
+            return list(_cache["rows"])
+    if exc is not None:
+        raise RuntimeError(client_msg) from exc
+    raise RuntimeError(client_msg)
 
 
 def get_obras_data() -> list[dict[str, object]]:
@@ -671,42 +732,72 @@ def get_obras_data() -> list[dict[str, object]]:
                     )
             except urllib.error.HTTPError as exc:
                 if exc.code in (401, 403):
-                    raise RuntimeError(
-                        f"Acesso negado pelo Google Sheets (HTTP {exc.code}). "
-                        "Compartilhe a planilha como 'Qualquer pessoa com o link pode ver' ou publique na web."
-                    ) from exc
-                raise RuntimeError(f"Erro HTTP {exc.code} ao baixar a planilha do Google Sheets.") from exc
+                    return _stale_fallback_or_raise(
+                        f"Acesso negado pelo Google Sheets (HTTP {exc.code}).",
+                        "A planilha oficial não está acessível no momento (permissão negada).",
+                        exc,
+                    )
+                return _stale_fallback_or_raise(
+                    f"Erro HTTP {exc.code} ao baixar a planilha do Google Sheets.",
+                    "Não foi possível atualizar a planilha de obras no momento. Tente novamente em instantes.",
+                    exc,
+                )
             except Exception as exc:
-                with _cache_lock:
-                    if _cache["rows"] is not None:
-                        return list(_cache["rows"])
-                raise RuntimeError(f"Falha ao conectar ao Google Sheets: {exc}") from exc
+                return _stale_fallback_or_raise(
+                    f"Falha ao conectar ao Google Sheets: {exc}",
+                    "Não foi possível conectar à planilha de obras no momento. Tente novamente em instantes.",
+                    exc,
+                )
 
             if len(data) > MAX_XLSX_BYTES:
-                raise RuntimeError(f"Planilha excede o limite máximo de {MAX_XLSX_BYTES // (1024 * 1024)} MB.")
+                return _stale_fallback_or_raise(
+                    f"Planilha excede o limite máximo de {MAX_XLSX_BYTES // (1024 * 1024)} MB.",
+                    "A planilha de obras excedeu o limite de tamanho suportado.",
+                )
 
             lower_ct = ctype.lower()
             head_bytes = data[:256].lstrip().lower()
             if "text/html" in lower_ct or head_bytes.startswith((b"<!doctype html", b"<html")):
-                raise RuntimeError(
-                    "O Google Sheets retornou uma página HTML em vez da planilha. "
-                    "Verifique se o link está correto e compartilhado como público ('Qualquer pessoa com o link')."
+                return _stale_fallback_or_raise(
+                    "Google Sheets retornou HTML em vez da planilha (.xlsx/.csv).",
+                    "A planilha oficial está temporariamente indisponível ou sem permissão pública.",
                 )
 
-            rows, media_files = parse_xlsx_obras(data, OBRAS_SHEET_NAME)
+            try:
+                rows, media_files = parse_xlsx_obras(data, OBRAS_SHEET_NAME)
+            except Exception as exc:
+                return _stale_fallback_or_raise(
+                    f"Falha ao interpretar planilha remota: {exc}",
+                    "Não foi possível ler os dados da planilha de obras no momento.",
+                    exc,
+                )
+
             with _cache_lock:
                 _cache["rows"] = rows
                 _cache["media_files"] = media_files
                 _cache["expires_at"] = time.monotonic() + SHEETS_CACHE_SECONDS
             return list(rows)
 
-    # Fallback local: dados/obras.xlsx
+    # Fallback local: dados/obras.xlsx (desativável em produção via ALLOW_SAMPLE_FALLBACK=false)
+    if not ALLOW_SAMPLE_FALLBACK:
+        print(
+            "[Obras PU-UFCG] ERRO: GOOGLE_SHEETS_URL não definido e ALLOW_SAMPLE_FALLBACK=false.",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise FileNotFoundError("Planilha oficial de obras não configurada no servidor.")
+
     if not LOCAL_OBRAS_FILE.is_file():
-        raise FileNotFoundError("GOOGLE_SHEETS_URL não definido e dados/obras.xlsx não encontrado.")
+        print(
+            f"[Obras PU-UFCG] ERRO: GOOGLE_SHEETS_URL não definido e {LOCAL_OBRAS_FILE} não encontrado.",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise FileNotFoundError("Planilha de obras indisponível no servidor.")
 
     st = LOCAL_OBRAS_FILE.stat()
     if st.st_size > MAX_XLSX_BYTES:
-        raise RuntimeError(f"Arquivo local excede o limite máximo de {MAX_XLSX_BYTES // (1024 * 1024)} MB.")
+        raise RuntimeError("O arquivo local de obras excede o limite de tamanho suportado.")
 
     with _cache_lock:
         if _cache["rows"] is not None and float(_cache["local_mtime"]) == st.st_mtime:
@@ -755,10 +846,68 @@ def normalize_public_static_path(raw_path: str) -> str | None:
     return None
 
 
+def _static_cache_control(safe_path: str) -> str:
+    """Define política de cache HTTP adequada por tipo de asset estático."""
+    if safe_path.startswith("/vendor/"):
+        return "public, max-age=31536000, immutable"
+    if safe_path.startswith(("/mapas/texturas/", "/dados/fotos/")):
+        return "public, max-age=604800"
+    # HTML, JS, CSS, GeoJSON e JSONs oficiais: mantém cache local com revalidação imediata (304)
+    return "no-cache"
+
+
+def _get_cached_gzip(file_path: Path, st: os.stat_result) -> tuple[bytes, str]:
+    key = (str(file_path), st.st_mtime_ns, st.st_size)
+    with _gzip_cache_lock:
+        cached = _gzip_cache.get(key)
+        if cached is not None:
+            return cached
+
+    raw = file_path.read_bytes()
+    gz_bytes = gzip.compress(raw, compresslevel=6)
+    etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-gz"'
+    with _gzip_cache_lock:
+        if len(_gzip_cache) >= MAX_GZIP_CACHE_ENTRIES:
+            _gzip_cache.pop(next(iter(_gzip_cache)))
+        _gzip_cache[key] = (gz_bytes, etag)
+    return gz_bytes, etag
+
+
+class ProductionHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 class MapServerHandler(SimpleHTTPRequestHandler):
+    timeout = SOCKET_TIMEOUT_SECONDS
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".js": "application/javascript; charset=utf-8",
+        ".mjs": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".geojson": "application/geo+json; charset=utf-8",
+        ".webp": "image/webp",
+    }
+
     def __init__(self, *args, **kwargs):
         self._custom_csp: str | None = None
+        self._static_cache_header: str | None = None
+        self._suppress_log: bool = False
         super().__init__(*args, directory=str(BASE_DIR), **kwargs)
+
+    def version_string(self) -> str:
+        return "Obras-PU-UFCG"
+
+    def log_message(self, format: str, *args) -> None:
+        if self._suppress_log:
+            return
+        super().log_message(format, *args)
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        self._static_cache_header = None
+        self._suppress_log = False
+        super().send_error(code, message, explain)
 
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -766,24 +915,87 @@ class MapServerHandler(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Content-Security-Policy", self._custom_csp or DEFAULT_CSP)
+        if self._static_cache_header:
+            self.send_header("Cache-Control", self._static_cache_header)
         super().end_headers()
+
+    def _accepts_gzip(self) -> bool:
+        enc = self.headers.get("Accept-Encoding", "")
+        return "gzip" in enc.lower()
 
     def _send_json(self, status: int, payload: dict, head_only: bool = False) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        use_gzip = len(body) >= GZIP_MIN_BYTES and self._accepts_gzip()
+        if use_gzip:
+            body = gzip.compress(body, compresslevel=6)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Vary", "Accept-Encoding")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if not head_only:
             self.wfile.write(body)
 
+    def _try_serve_gzip_static(self, safe_path: str, head_only: bool) -> bool:
+        """Serve arquivos estáticos textuais com gzip e ETag quando suportado pelo cliente."""
+        if not self._accepts_gzip() or self.headers.get("Range"):
+            return False
+
+        rel = "index.html" if safe_path == "/" else safe_path.lstrip("/")
+        file_path = (BASE_DIR / rel).resolve()
+        try:
+            file_path.relative_to(BASE_DIR)
+        except ValueError:
+            return False
+        if not file_path.is_file():
+            return False
+
+        ext = file_path.suffix.lower()
+        if ext not in COMPRESSIBLE_EXTS:
+            return False
+
+        st = file_path.stat()
+        if st.st_size < GZIP_MIN_BYTES or st.st_size > MAX_STATIC_GZIP_BYTES:
+            return False
+
+        gz_bytes, etag = _get_cached_gzip(file_path, st)
+        cache_ctrl = _static_cache_control(safe_path)
+        ctype = self.guess_type(str(file_path))
+
+        inm = self.headers.get("If-None-Match", "")
+        if etag in [tag.strip() for tag in inm.split(",")]:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_ctrl)
+            self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return True
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", etag)
+        self.send_header("Last-Modified", formatdate(st.st_mtime, usegmt=True))
+        self.send_header("Cache-Control", cache_ctrl)
+        self.send_header("Content-Length", str(len(gz_bytes)))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(gz_bytes)
+        return True
+
     def _handle_request(self, head_only: bool = False) -> None:
         self._custom_csp = None
+        self._static_cache_header = None
+        self._suppress_log = False
         parsed = urllib.parse.urlsplit(self.path)
         raw_path = parsed.path
 
         if raw_path == "/healthz":
+            self._suppress_log = True
             self._send_json(
                 HTTPStatus.OK,
                 {
@@ -800,8 +1012,9 @@ class MapServerHandler(SimpleHTTPRequestHandler):
                 {
                     "obrasJsonUrl": "./api/obras.json",
                     "sheetName": OBRAS_SHEET_NAME,
-                    "source": "Google Sheets (.env)" if RESOLVED_SHEETS_URL else "dados/obras.xlsx",
+                    "source": _public_source_label(),
                     "usingGoogleSheets": bool(RESOLVED_SHEETS_URL),
+                    "isSample": not bool(RESOLVED_SHEETS_URL),
                 },
                 head_only=head_only,
             )
@@ -821,7 +1034,8 @@ class MapServerHandler(SimpleHTTPRequestHandler):
                 HTTPStatus.OK,
                 {
                     "sheet": OBRAS_SHEET_NAME,
-                    "source": "Google Sheets (.env)" if RESOLVED_SHEETS_URL else "dados/obras.xlsx",
+                    "source": _public_source_label(),
+                    "isSample": not bool(RESOLVED_SHEETS_URL),
                     "rows": rows,
                 },
                 head_only=head_only,
@@ -835,7 +1049,8 @@ class MapServerHandler(SimpleHTTPRequestHandler):
                 return
             with _cache_lock:
                 media_entry = _cache["media_files"].get(fname)
-            if media_entry is None:
+                cache_is_cold = _cache["rows"] is None
+            if media_entry is None and cache_is_cold:
                 try:
                     get_obras_data()
                 except Exception:
@@ -861,8 +1076,12 @@ class MapServerHandler(SimpleHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
             return
 
+        if self._try_serve_gzip_static(safe_path, head_only=head_only):
+            return
+
         # Reescreve self.path para o caminho já normalizado antes de delegar
         self.path = safe_path
+        self._static_cache_header = _static_cache_control(safe_path)
         if head_only:
             super().do_HEAD()
         else:
@@ -880,16 +1099,35 @@ class MapServerHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> None:
-    source_desc = RESOLVED_SHEETS_URL if RESOLVED_SHEETS_URL else f"arquivo local ({LOCAL_OBRAS_FILE.name})"
+    if RESOLVED_SHEETS_URL:
+        source_desc = "Google Sheets (configurado via GOOGLE_SHEETS_URL)"
+    elif ALLOW_SAMPLE_FALLBACK:
+        source_desc = f"MODO DEMONSTRAÇÃO — arquivo local ({LOCAL_OBRAS_FILE.name})"
+    else:
+        source_desc = "NENHUMA (GOOGLE_SHEETS_URL vazio e ALLOW_SAMPLE_FALLBACK=false)"
     print(f"[Obras PU-UFCG] Servidor iniciando em http://{HOST}:{PORT}", flush=True)
     print(f"[Obras PU-UFCG] Fonte das obras: {source_desc} (aba: {OBRAS_SHEET_NAME})", flush=True)
-    server = ThreadingHTTPServer((HOST, PORT), MapServerHandler)
+    if not RESOLVED_SHEETS_URL and ALLOW_SAMPLE_FALLBACK:
+        print(
+            "[Obras PU-UFCG] AVISO: usando dados de demonstração. Em produção, defina GOOGLE_SHEETS_URL e ALLOW_SAMPLE_FALLBACK=false.",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    server = ProductionHTTPServer((HOST, PORT), MapServerHandler)
+
+    def _request_shutdown(signum: int, _frame) -> None:
+        print(f"[Obras PU-UFCG] Sinal {signum} recebido, encerrando servidor...", flush=True)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _request_shutdown)
+    signal.signal(signal.SIGINT, _request_shutdown)
+
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
     finally:
         server.server_close()
+        print("[Obras PU-UFCG] Servidor encerrado.", flush=True)
 
 
 if __name__ == "__main__":

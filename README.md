@@ -59,6 +59,7 @@ Acesse: **http://localhost:8080** (healthcheck em `http://localhost:8080/healthz
    - `GOOGLE_SHEETS_URL` (link da planilha no Google Sheets)
    - `OBRAS_SHEET_NAME` (padrão: `Obras`)
    - `SHEETS_CACHE_SECONDS` (ex.: `30` ou `60`)
+   - `ALLOW_SAMPLE_FALLBACK` (recomendado `false` em produção para nunca exibir dados de exemplo caso `GOOGLE_SHEETS_URL` fique vazio)
 5. Clique em **Deploy the stack**.
 
 > A imagem é construída localmente a partir do `Dockerfile` (`pull_policy: build` no compose), então não existe imagem para baixar de um registry. Ao atualizar a stack, deixe **Re-pull image** desmarcado.
@@ -121,13 +122,14 @@ python ferramentas/gerar_planilha_exemplo.py
 
 ```text
 .
-├── index.html             # Página principal (Three.js + SheetJS via importmap)
+├── index.html             # Página principal (Three.js local via importmap)
 ├── style.css              # Layout responsivo mobile-first
 ├── app.js                 # Cena 3D, controles, busca e visualização de obras
-├── server.py              # Servidor HTTP, proxy Google Sheets, parser filtrado e extração de imagens
-├── Dockerfile             # Imagem Python 3.12-slim (usuário não-root + healthcheck)
-├── docker-compose.yml     # Orquestração para uso local e Portainer
+├── server.py              # Servidor HTTP com gzip/cache, proxy Google Sheets, parser filtrado e extração de imagens
+├── Dockerfile             # Imagem Alpine 3.21 + Python 3 (usuário não-root + healthcheck)
+├── docker-compose.yml     # Orquestração endurecida (read-only, cap_drop, log rotation) para uso local e Portainer
 ├── .env.example           # Modelo de variáveis de ambiente
+├── vendor/                # Bundle local do Three.js 0.170.0 (sem dependência de CDN externo)
 ├── dados/
 │   ├── obras.xlsx         # Planilha de exemplo (fallback local)
 │   └── fotos/             # Fotos locais de exemplo

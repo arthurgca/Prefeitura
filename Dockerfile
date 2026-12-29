@@ -23,6 +23,7 @@ RUN apk add --no-cache python3 ca-certificates '!python3-pyc' '!python3-pycache-
     && addgroup -S app && adduser -S -G app app
 
 COPY --chown=app:app index.html style.css app.js server.py ./
+COPY --chown=app:app vendor ./vendor
 COPY --chown=app:app mapas ./mapas
 COPY --chown=app:app dados ./dados
 
