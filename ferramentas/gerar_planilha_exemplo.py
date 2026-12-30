@@ -25,9 +25,11 @@ LEG = ast.literal_eval(src.split("LEG = ", 1)[1].split("\nSECTOR_NAME", 1)[0])
 
 # Blocos de cada campus: (campus, setor, nº, nome). O campus é o valor `planilha` de CAMPUSES no app.js.
 BLOCOS = [("Sede", sec, i, n) for sec, names in LEG.items() for i, n in enumerate(names, start=1)]
-with open(os.path.join(ROOT, "mapas", "oficiais", "nomes_ccbs.json"), encoding="utf-8") as fh:
-    BLOCOS += sorted(("CCBS", e["setor"], e["numero"], e["nome"])
-                     for entries in json.load(fh)["predios"].values() for e in entries)
+for campus, arquivo in (("CCBS", "nomes_ccbs.json"), ("Sousa Centro", "nomes_sousa_centro.json"),
+                        ("Sousa BR-230", "nomes_sousa_br230.json")):
+    with open(os.path.join(ROOT, "mapas", "oficiais", arquivo), encoding="utf-8") as fh:
+        BLOCOS += sorted({(campus, e["setor"], e["numero"], e["nome"])
+                          for entries in json.load(fh)["predios"].values() for e in entries})
 CAMPI = list(dict.fromkeys(b[0] for b in BLOCOS))
 SETORES = sorted({b[1] for b in BLOCOS})
 
@@ -37,8 +39,8 @@ TIPOS = ["Pintura", "Reforma", "Cobertura", "Elétrica", "Hidráulica", "Climati
 
 HEADERS = [
     ("ID", 12, "Identificador único da obra. Exemplos usam o prefixo EX-."),
-    ("Campus", 10, "Campus da obra (lista): Sede ou CCBS."),
-    ("Setor", 7, "Setor do bloco no mapa oficial: A, B, C ou E (esportivo) na Sede; D no CCBS."),
+    ("Campus", 14, "Campus da obra (lista): Sede, CCBS, Sousa Centro ou Sousa BR-230."),
+    ("Setor", 7, "Setor do bloco no mapa oficial: A, B, C ou E (esportivo) na Sede; D no CCBS; A, B ou C em Sousa."),
     ("Nº no mapa", 10, "Número do marcador do bloco no mapa oficial (ex.: 1 para A01 - Reitoria)."),
     ("Bloco (nome oficial)", 34, "Preenchido automaticamente pela aba Blocos. Não editar."),
     ("Serviço", 30, "Título curto do serviço (aparece no marcador do mapa)."),
@@ -124,7 +126,28 @@ ROWS_CCBS = [
      "Rampas com corrimão e piso tátil nas entradas da Central de Aulas I.", 1,
      date(2026, 9, 25), ""),
 ]
-ROWS = [("Sede", *r) for r in ROWS_SEDE] + [("CCBS", *r) for r in ROWS_CCBS]
+ROWS_SOUSA_CENTRO = [
+    ("A", 2, "Climatização do auditório", "Climatização", "Em andamento", 0.55, date(2026, 10, 26), date(2027, 1, 15), None,
+     "Fiscal Exemplo 7", "Climatização Exemplo Ltda.", "CT 006/2026", 98000,
+     "Troca dos aparelhos de ar-condicionado e revisão da rede elétrica do auditório.", 1,
+     date(2026, 12, 16), ""),
+    ("C", 1, "Pintura externa", "Pintura", "Planejada", 0, date(2027, 2, 15), date(2027, 4, 9), None,
+     "Fiscal Exemplo 7", "", "PROC 0004/2026", 41000,
+     "Tratamento de fissuras e pintura das fachadas do Bloco Administrativo.", 0,
+     date(2026, 12, 10), "Aguardando licitação."),
+]
+ROWS_SOUSA_BR230 = [
+    ("B", 1, "Revisão das instalações hidráulicas", "Hidráulica", "Paralisada", 0.35, date(2026, 9, 14), date(2026, 12, 11), None,
+     "Fiscal Exemplo 8", "Construtora Exemplo Ltda.", "CT 007/2026", 57000,
+     "Troca de tubulações e registros dos banheiros da residência.", 1,
+     date(2026, 12, 7), "Paralisada aguardando entrega de material."),
+    ("A", 8, "Troca do piso da quadra", "Piso", "Concluída", 1, date(2026, 5, 11), date(2026, 7, 31), date(2026, 7, 24),
+     "Fiscal Exemplo 8", "Equipe própria (PU)", "OS 0005/2026", 63000,
+     "Recuperação do contrapiso e pintura das marcações da quadra do ginásio.", 1,
+     date(2026, 7, 24), ""),
+]
+ROWS = [(campus, *r) for campus, rows in (("Sede", ROWS_SEDE), ("CCBS", ROWS_CCBS), ("Sousa Centro", ROWS_SOUSA_CENTRO),
+                                          ("Sousa BR-230", ROWS_SOUSA_BR230)) for r in rows]
 
 STATUS_COLORS = {"Planejada": "#3b82f6", "Em andamento": "#f59e0b", "Paralisada": "#ef4444", "Concluída": "#22c55e"}
 
@@ -246,7 +269,7 @@ def main():
     for row in wsB.iter_rows(min_row=2):
         for c in row:
             c.font = arial
-    for col, w in zip("ABCDE", (12, 10, 7, 11, 70)):
+    for col, w in zip("ABCDE", (18, 14, 7, 11, 70)):
         wsB.column_dimensions[col].width = w
     wsB.freeze_panes = "A2"
     last_bloco = wsB.max_row

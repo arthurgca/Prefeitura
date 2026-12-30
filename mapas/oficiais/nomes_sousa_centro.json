@@ -1,0 +1,29 @@
+{
+ "fonte": "Mapa oficial de Sousa - Centro (mapas/oficiais/SousaCentro_Horizontal.pdf, Prefeitura Universitária). A legenda repete o nº 05 no setor C; o Laboratório de Informática está com o nº 06, como no marcador do mapa.",
+ "predios": {
+  "extra/sousa-centro-a01": [{"setor": "A", "numero": 1, "nome": "NÚCLEO DE PRÁTICA JURÍDICA"}],
+  "extra/sousa-centro-a02": [{"setor": "A", "numero": 2, "nome": "AUDITÓRIO"}],
+  "extra/sousa-centro-a03": [{"setor": "A", "numero": 3, "nome": "MINI AUDITÓRIO"}],
+  "extra/sousa-centro-a04": [{"setor": "A", "numero": 4, "nome": "CENTRAL DE AULAS (A04)"}],
+  "extra/sousa-centro-a05": [{"setor": "A", "numero": 5, "nome": "ARQUIVO"}],
+  "extra/sousa-centro-a06": [{"setor": "A", "numero": 6, "nome": "PÓS-GRADUAÇÃO (TÉRREO)"}],
+  "extra/sousa-centro-a07": [{"setor": "A", "numero": 7, "nome": "GARAGEM (TÉRREO)"}],
+  "extra/sousa-centro-a08": [{"setor": "A", "numero": 8, "nome": "CENTRAL TELEFÔNICA"}],
+  "extra/sousa-centro-a09": [{"setor": "A", "numero": 9, "nome": "GUARITA"}],
+  "extra/sousa-centro-a10": [{"setor": "A", "numero": 10, "nome": "CENTRAL DE AULAS (A10)"}],
+  "extra/sousa-centro-a11": [{"setor": "A", "numero": 11, "nome": "CENTRO DE CONCILIAÇÃO E MEDIAÇÃO"}],
+  "extra/sousa-centro-a12": [{"setor": "A", "numero": 12, "nome": "LABORATÓRIO PROFIAP"}],
+  "extra/sousa-centro-a13": [{"setor": "A", "numero": 13, "nome": "LABORATÓRIO NPJ"}],
+  "extra/sousa-centro-a14": [{"setor": "A", "numero": 14, "nome": "REFEITÓRIO"}],
+  "extra/sousa-centro-b01": [{"setor": "B", "numero": 1, "nome": "SUBPREFEITURA"}],
+  "extra/sousa-centro-b02": [{"setor": "B", "numero": 2, "nome": "ALMOXARIFADO"}],
+  "extra/sousa-centro-b03": [{"setor": "B", "numero": 3, "nome": "ESPAÇO ESTUDANTIL"}],
+  "extra/sousa-centro-c01": [{"setor": "C", "numero": 1, "nome": "BLOCO ADMINISTRATIVO"}],
+  "extra/sousa-centro-c02": [{"setor": "C", "numero": 2, "nome": "CENTRAL DE AULAS (C02)"}],
+  "way/173830271": [{"setor": "C", "numero": 3, "nome": "CENTRAL DE AULAS (C03)"}],
+  "extra/sousa-centro-c04": [{"setor": "C", "numero": 4, "nome": "CENTRAL DE AULAS (PRÁTICA JURÍDICA I E II)"}],
+  "extra/sousa-centro-c05": [{"setor": "C", "numero": 5, "nome": "SETOR MÉDICO"}],
+  "extra/sousa-centro-c06": [{"setor": "C", "numero": 6, "nome": "LABORATÓRIO DE INFORMÁTICA (T.I.)"}],
+  "extra/sousa-centro-a06-passagem": [{"setor": "A", "numero": 6, "nome": "PÓS-GRADUAÇÃO (TÉRREO)"}]
+ }
+}

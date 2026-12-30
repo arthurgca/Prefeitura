@@ -1,0 +1,21 @@
+{
+ "fonte": "Mapa oficial de Sousa - BR-230 (mapas/oficiais/SousaBR230_Horizontal.pdf, Prefeitura Universitária), associado aos contornos do OSM por comparação de forma e posição.",
+ "predios": {
+  "way/174196902": [{"setor": "A", "numero": 1, "nome": "ADMINISTRAÇÃO"}],
+  "way/174196897": [{"setor": "A", "numero": 2, "nome": "BIBLIOTECA"}],
+  "way/174196901": [{"setor": "A", "numero": 3, "nome": "AUDITÓRIO"}],
+  "way/729914139": [{"setor": "A", "numero": 4, "nome": "RESTAURANTE UNIVERSITÁRIO"}],
+  "way/1098926071": [{"setor": "A", "numero": 5, "nome": "AMBIENTE DE PROFESSORES"}],
+  "way/174196894": [{"setor": "A", "numero": 6, "nome": "COORDENAÇÃO DA UNIDADE ACADÊMICA"}],
+  "way/731611460": [{"setor": "A", "numero": 7, "nome": "GARAGEM / ALMOXARIFADO"}],
+  "way/1098926072": [{"setor": "A", "numero": 8, "nome": "GINÁSIO POLIESPORTIVO"}],
+  "way/1098926073": [{"setor": "B", "numero": 1, "nome": "RESIDÊNCIA UNIVERSITÁRIA I"}],
+  "way/729914141": [{"setor": "B", "numero": 2, "nome": "RESIDÊNCIA UNIVERSITÁRIA II"}],
+  "way/729914140": [{"setor": "B", "numero": 3, "nome": "CENTRO DE VIVÊNCIA"}],
+  "extra/sousa-br230-b04": [{"setor": "B", "numero": 4, "nome": "ESPAÇO ESTUDANTIL"}],
+  "way/174196900": [{"setor": "C", "numero": 1, "nome": "CENTRAL DE AULAS I"}],
+  "way/174196904": [{"setor": "C", "numero": 2, "nome": "CENTRAL DE AULAS II"}],
+  "way/1098926069": [{"setor": "C", "numero": 3, "nome": "CENTRAL DE AULAS III"}],
+  "way/1098926070": [{"setor": "C", "numero": 4, "nome": "CENTRAL DE LABORATÓRIO"}]
+ }
+}

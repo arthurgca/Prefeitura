@@ -33,6 +33,35 @@ const CAMPUSES = {
     center: { lon: -35.9189, lat: -7.2114 },
     limites: ['way/666353648', 'extra/ccbs-terreno-norte'], // um terreno de cada lado da avenida
     portaria: null
+  },
+  'sousa-centro': {
+    planilha: 'Sousa Centro',
+    nome: 'Sousa - Centro',
+    descricao: 'Centro de Ciências Jurídicas e Sociais, unidade do centro da cidade.',
+    cidade: 'Sousa - PB',
+    endereco: 'Rua Sinfrônio Nazaré, 38',
+    blocos: 23,
+    file: './mapas/osm/ufcg_sousa_centro.geojson',
+    nomes: './mapas/oficiais/nomes_sousa_centro.json',
+    ajustes: './mapas/oficiais/ajustes_sousa_centro.json',
+    center: { lon: -38.22815, lat: -6.763 },
+    limites: ['extra/sousa-centro-terreno'],
+    portaria: null
+  },
+  'sousa-br230': {
+    planilha: 'Sousa BR-230',
+    nome: 'Sousa - BR-230',
+    descricao: 'Centro de Ciências Jurídicas e Sociais, unidade às margens da BR-230.',
+    cidade: 'Sousa - PB',
+    endereco: 'Rua Dr. Elias Douétts, BR-230',
+    blocos: 16,
+    file: './mapas/osm/ufcg_sousa_br230.geojson',
+    nomes: './mapas/oficiais/nomes_sousa_br230.json',
+    ajustes: './mapas/oficiais/ajustes_sousa_br230.json',
+    center: { lon: -38.2593, lat: -6.78473 },
+    limites: ['way/244635239'],
+    faixaVias: 110, // m: alcança a rodovia inteira (padrão: ROAD_CONTEXT)
+    portaria: null
   }
 };
 
@@ -702,7 +731,8 @@ const matRoadMarkings = new THREE.MeshStandardMaterial({
 // Piso de cada área do OSM (null = não desenhar). y evita sobreposição; tile = tamanho do ladrilho (m).
 function pickAreaMaterial(props) {
   if (props.natural === 'water' || props.water) return { mat: matWater, y: 0.05 };
-  if (props.amenity === 'university') return { mat: matCampusGround, y: 0.01, tile: 13 };
+  // Campo seco do entorno: mesmo solo do campus
+  if (props.amenity === 'university' || props.natural === 'grassland') return { mat: matCampusGround, y: 0.01, tile: 13 };
   if (props.amenity === 'parking') return { mat: matCobbleParking, y: 0.08, tile: COBBLE_TILE };
   // Pisos de pedestre (áreas cimentadas/pavimentadas): logo abaixo das calçadas (0.11)
   if (props['area:highway'] || (props.highway === 'pedestrian' && props.area === 'yes')) {
@@ -1868,15 +1898,17 @@ async function loadCampus(campusKey) {
       .map((f) => f.geometry.coordinates[0].map(toXZ));
     veg.campusRings = campusRings;
     const boundaryGrid = new SegmentGrid(40);
+    const roadContext = cfg.faixaVias ?? ROAD_CONTEXT;
+    const gridBuffer = Math.max(CONTEXT_BUFFER, roadContext);
     for (const ring of campusRings) {
       for (let k = 0; k < ring.length - 1; k++) {
-        boundaryGrid.add(ring[k], ring[k + 1], CONTEXT_BUFFER);
+        boundaryGrid.add(ring[k], ring[k + 1], gridBuffer);
         veg.fenceGrid.add(ring[k], ring[k + 1], 0);
       }
     }
     const inCampus = (x, z) => !campusRings.length || campusRings.some((r) => pointInRing(x, z, r));
-    // buf <= CONTEXT_BUFFER (a grade foi montada com esse raio)
-    const nearCampus = (x, z, buf = CONTEXT_BUFFER) => inCampus(x, z) || boundaryGrid.hits(x, z, buf - CONTEXT_BUFFER);
+    // buf <= gridBuffer (a grade foi montada com esse raio)
+    const nearCampus = (x, z, buf) => inCampus(x, z) || boundaryGrid.hits(x, z, buf - gridBuffer);
     const ringCenter = (r) => ({ x: r.reduce((a, p) => a + p.x, 0) / r.length, z: r.reduce((a, p) => a + p.z, 0) / r.length });
 
     // Divide uma via em trechos que ficam dentro da faixa de contexto
@@ -1892,7 +1924,7 @@ async function loadCampus(campusKey) {
       const runs = [];
       let cur = [];
       for (const p of dense) {
-        if (nearCampus(p.x, p.z, ROAD_CONTEXT)) cur.push(p);
+        if (nearCampus(p.x, p.z, roadContext)) cur.push(p);
         else {
           if (cur.length >= 2) runs.push(cur);
           cur = [];
