@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+const e=new Set(["script","foreignobject","iframe","object","embed"]);function t(t){if("undefined"==typeof document)return"";const n=document.createElement("template");n.innerHTML=t.trim();const r=n.content.querySelector("svg");return r&&r===n.content.firstElementChild&&r.getAttribute("viewBox")?[r,...Array.from(r.querySelectorAll("*"))].some((t=>e.has(t.tagName.toLowerCase())||function(e){return Array.from(e.attributes).some((e=>{const t=e.name.toLowerCase(),n=e.value.trim().toLowerCase();return t.startsWith("on")||n.includes("javascript:")||/url\s*\(/.test(n)||("href"===t||"xlink:href"===t)&&Boolean(n)&&!n.startsWith("#")}))}(t)))?"":(r.removeAttribute("width"),r.removeAttribute("height"),r.setAttribute("focusable","false"),r.outerHTML):""}function n(e){return"string"==typeof e&&/\s/.test(e.trim())}export{n as i,t as s}

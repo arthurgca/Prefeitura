@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+const e=e=>"function"==typeof e.composedPath?e.composedPath():e.target?[e.target]:[],n=n=>e(n)[0]??null,t=(n,t)=>!!t&&e(n).includes(t),o=(e,...n)=>n.every((n=>!t(e,n))),a=(e,n,t=n.type,o={bubbles:n.bubbles,composed:n.composed,cancelable:n.cancelable})=>{n.stopPropagation();const a="input"===t&&"undefined"!=typeof InputEvent?new InputEvent(t,{...o,data:n instanceof InputEvent?n.data:null,inputType:n instanceof InputEvent?n.inputType:""}):"undefined"!=typeof ToggleEvent&&n instanceof ToggleEvent?new ToggleEvent(t,{...o,newState:n.newState,oldState:n.oldState}):new Event(t,o);return e.dispatchEvent(a)},u=(e,n,t=n.type)=>a(e,n,t,{bubbles:!0,composed:!0,cancelable:!1}),s=(e,n)=>{const t={bubbles:!0,composed:!0,cancelable:!1},o="input"===n&&"undefined"!=typeof InputEvent?new InputEvent(n,t):new Event(n,t);return e.dispatchEvent(o)};export{a,o as b,n as c,s as d,e as g,t as i,u as r}

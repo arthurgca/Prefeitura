@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+const t=(t=document)=>{const e=t.activeElement;return e instanceof HTMLElement?e:null},e=t=>{t?.isConnected&&requestAnimationFrame((()=>{t.isConnected&&t.focus({preventScroll:!0})}))},n=(t=document)=>{const e=t.activeElement,d=e&&"shadowRoot"in e?e.shadowRoot:null;return d?.activeElement?n(d):e},d=["a[href]:not([disabled])","button:not([disabled])",'br-button:not([disabled]):not([tabindex="-1"])',"input:not([disabled])",'br-input:not([disabled]):not([tabindex="-1"])',"select:not([disabled])",'br-select:not([disabled]):not([tabindex="-1"])',"textarea:not([disabled])",'br-textarea:not([disabled]):not([tabindex="-1"])','[tabindex]:not([tabindex="-1"])'].join(","),a=t=>t.filter((t=>t.offsetWidth>0&&t.offsetHeight>0&&"hidden"!==getComputedStyle(t).visibility));export{d as F,t as c,a as f,n as g,e as r}

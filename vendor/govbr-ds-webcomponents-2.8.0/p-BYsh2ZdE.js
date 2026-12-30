@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+const e="__select_all__";function n({currentValues:e,multiple:n,value:t,selected:s,selectableValues:c=[]}){const u=[...new Set(e)];if(!n){const e=s&&t?[t]:u.filter((e=>e!==t)).slice(0,1);return{values:e,changed:e.length!==u.length||e[0]!==u[0]}}if(!t&&c.length>0){const e=s?[...new Set(c)]:[];return{values:e,changed:e.length!==u.length||e.some(((e,n)=>e!==u[n]))}}const a=new Set(u);s?a.add(t):a.delete(t);const r=[...a];return{values:r,changed:r.length!==u.length||r.some(((e,n)=>e!==u[n]))}}function t(e,n,t){const s=new Set(t),c=n?[...new Set([...e,...t])]:e.filter((e=>!s.has(e)));return{values:c,changed:c.length!==e.length||c.some(((n,t)=>n!==e[t]))}}function s(n,t,s,c){const u=(e="")=>e.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR").trim(),a=u(t);if(!a)return n;const r=n.filter((e=>[e.label??e.value,e.value,e.group].some((e=>u(e).includes(a))))),l=n=>{const t=(n.label??n.value).trim();return n.value===e||t===s||t===c};return r.some((e=>!l(e)))?n.filter((e=>l(e)||r.includes(e))):[]}export{e as S,n as a,s as f,t}

@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+function n(n){const t=n.assignedSlot;if(null!=t)return t;if(null!==n.parentNode)return n.parentNode;const r=n.getRootNode();return r instanceof ShadowRoot?r.host:null}function t(t,r){let e=t;for(;null!==e;){if(e instanceof Element&&e.matches(r))return e;e=n(e)}return null}function r(n,t){if(!t)return!1;if(t===n)return!0;let r=t;for(;null!==r&&r!==document;){if(r===n)return!0;const t=r.getRootNode();r=t instanceof ShadowRoot?t.host:r.parentNode}return!1}function e(n,r,e){const o=n?.assignedElements({flatten:!0})??[],u=o.length>0?o:Array.from(r.children),f=[],c=n=>{if(n.matches(e)&&f.push(n),n===r||n.localName!==r.localName)for(const t of Array.from(n.children))c(t)};for(const n of u)c(n);return[...new Set(f)].filter((n=>function(n,r,e){return n.matches(e)&&t(n,r.localName)===r}(n,r,e)))}function o(n){let t=!1,r=0;return{schedule(){if(t)return;t=!0;const e=++r;queueMicrotask((()=>{e===r&&(t=!1,n())}))},cancel(){r++,t=!1}}}export{o as c,t as f,e as g,r as i}

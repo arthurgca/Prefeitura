@@ -696,6 +696,7 @@ mimetypes.add_type("application/javascript", ".mjs")
 mimetypes.add_type("application/json", ".json")
 mimetypes.add_type("application/geo+json", ".geojson")
 mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
 
 _cache_lock = threading.Lock()
 _fetch_lock = threading.Lock()
@@ -1104,6 +1105,7 @@ class MapServerHandler(SimpleHTTPRequestHandler):
         ".json": "application/json; charset=utf-8",
         ".geojson": "application/geo+json; charset=utf-8",
         ".webp": "image/webp",
+        ".woff2": "font/woff2",
     }
 
     def __init__(self, *args, **kwargs):

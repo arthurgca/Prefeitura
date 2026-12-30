@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+const n=["brScrimOpen","brCookiebarShow","brMenuOpenChange"],e=new WeakMap,o=(o,t)=>{const s=o.ownerDocument;let r=e.get(s);if(void 0===r){const o=new Set,t=new Map;r={subscriptions:o,handlers:t},n.forEach((n=>{const o=n=>{if(!(n=>"brMenuOpenChange"!==n.type||!0===n.detail?.open)(n))return;const o=e.get(s);void 0!==o&&((n,e)=>{const o=e.target;for(const e of[...n.subscriptions])e.host.isConnected?o instanceof Element&&(o===e.host||o.contains(e.host))||e.dismiss():n.subscriptions.delete(e)})(o,n)};t.set(n,o),s.addEventListener(n,o)})),e.set(s,r)}const i={host:o,dismiss:t};r.subscriptions.add(i);let c=!0;return()=>{if(!c)return;c=!1;const n=e.get(s);void 0!==n&&(n.subscriptions.delete(i),n.subscriptions.size>0||(n.handlers.forEach(((n,e)=>{s.removeEventListener(e,n)})),e.delete(s)))}};export{o as l}

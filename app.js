@@ -11,6 +11,24 @@ const CAMPUSES = {
   }
 };
 
+// --- GovBR-DS ---
+const rootStyle = getComputedStyle(document.documentElement);
+/** Valor final de um token do GovBR-DS, para o canvas e o Three.js (no CSS, use var(--…)). */
+const token = (name) => rootStyle.getPropertyValue(name).trim();
+const UI_FONT = token('--font-family-base') || 'sans-serif';
+
+/** Cria um web component <br-*>. Os textos vão como atributo ou textContent, nunca como HTML. */
+function ds(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v === null || v === undefined) continue;
+    e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...children);
+  return e;
+}
+const dsMessage = (state, message) => ds('br-message', { state, message, 'show-icon': true });
+
 // --- Setup Three.js ---
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
@@ -23,7 +41,7 @@ const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerH
 camera.position.set(0, 320, 380);
 
 // Mobile-first: assume viewport compacto e toque por padrão; aprimora em desktop/mouse fino
-const desktopMq = window.matchMedia('(min-width: 769px)');
+const desktopMq = window.matchMedia('(min-width: 769px) and (min-height: 480px)');
 const finePointerMq = window.matchMedia('(hover: hover) and (pointer: fine)');
 const isDesktopLayout = () => desktopMq.matches;
 const isMobileLayout = () => !desktopMq.matches;
@@ -35,8 +53,8 @@ try {
 } catch (err) {
   console.error('Falha ao inicializar WebGL:', err);
   const msg = document.createElement('div');
-  msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#f8fafc;background:#0f172a;font-size:1rem;z-index:100;';
-  msg.textContent = 'Seu navegador ou dispositivo não suporta WebGL para exibir o mapa 3D.';
+  msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:var(--background);z-index:100;';
+  msg.append(dsMessage('danger', 'Seu navegador ou dispositivo não suporta WebGL para exibir o mapa 3D. Tente outro navegador.'));
   document.body.appendChild(msg);
   throw err;
 }
@@ -56,7 +74,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   webglContextLost = true;
   const statsEl = document.getElementById('stats');
-  if (statsEl) statsEl.textContent = 'Contexto gráfico pausado. Recarregue a página se o mapa não voltar.';
+  if (statsEl) statsEl.replaceChildren(dsMessage('warning', 'Contexto gráfico pausado. Recarregue a página se o mapa não voltar.'));
 }, false);
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   webglContextLost = false;
@@ -192,8 +210,8 @@ const textureLoader = new THREE.TextureLoader();
 // --- Materiais dos Prédios (Sólidos e Texturas Reais da UFCG) ---
 const matDefault = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72, metalness: 0.05 });
 const matNamed = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.55, metalness: 0.08 });
-const matHighlight = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.1 });
-const matSelected = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4, metalness: 0.1 });
+const matHighlight = new THREE.MeshStandardMaterial({ color: token('--blue-warm-vivid-20'), roughness: 0.4, metalness: 0.1 });
+const matSelected = new THREE.MeshStandardMaterial({ color: token('--active'), roughness: 0.4, metalness: 0.1 });
 // Contorno bem leve: a separação telhado/parede já vem da luz
 const matEdge = new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.16 });
 
@@ -1048,7 +1066,7 @@ function roofSigla(official) {
 function createSiglaTexture(text) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const font = 'bold 92px system-ui, Segoe UI, Arial';
+  const font = `bold 92px ${UI_FONT}`;
   ctx.font = font;
   canvas.width = Math.ceil(ctx.measureText(text).width) + 40;
   canvas.height = 120;
@@ -2023,8 +2041,8 @@ async function loadCampus(campusKey) {
     renderer.shadowMap.needsUpdate = true;
   } catch (err) {
     console.error(err);
-    document.getElementById('stats').textContent =
-      'Não foi possível carregar o mapa. Recarregue a página ou tente novamente em instantes.';
+    document.getElementById('stats').replaceChildren(
+      dsMessage('danger', 'Não foi possível carregar o mapa. Recarregue a página ou tente novamente em instantes.'));
   }
 }
 
@@ -2357,7 +2375,7 @@ for (const panel of document.querySelectorAll('.hud-panel')) {
 
 window.addEventListener('keydown', (e) => {
   if (!NAV_KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey || lbState) return;
-  if (e.target.closest?.('input, textarea, select, .sheet')) return;
+  if (e.target.closest?.('input, textarea, select, br-input, .sheet')) return;
   e.preventDefault();
   cameraTargetAnim = null;
   navKeys.add(e.code);
@@ -2479,10 +2497,10 @@ let obrasUrl = './dados/obras.xlsx';
 let obrasSheetName = 'Obras';
 let obrasSourceLabel = 'dados/obras.xlsx';
 const STATUS_INFO = {
-  'Paralisada': { color: '#ef4444', prio: 4 },
-  'Em andamento': { color: '#f59e0b', prio: 3 },
-  'Planejada': { color: '#3b82f6', prio: 2 },
-  'Concluída': { color: '#22c55e', prio: 1 }
+  'Paralisada': { color: token('--danger'), prio: 4 },
+  'Em andamento': { color: token('--warning'), prio: 3 },
+  'Planejada': { color: token('--info'), prio: 2 },
+  'Concluída': { color: token('--success'), prio: 1 }
 };
 const STATUS_ORDER = ['Em andamento', 'Paralisada', 'Planejada', 'Concluída'];
 let obras = [];
@@ -2497,7 +2515,7 @@ function normalizeStatus(v) {
   const t = stripAccents(String(v ?? '').trim().toLowerCase());
   return Object.keys(STATUS_INFO).find((k) => stripAccents(k.toLowerCase()) === t) || (t ? String(v).trim() : 'Planejada');
 }
-function statusColor(st) { return (STATUS_INFO[st] || { color: '#64748b' }).color; }
+function statusColor(st) { return (STATUS_INFO[st] || { color: token('--gray-60') }).color; }
 
 // Datas: número serial do Excel, Date ou texto dd/mm/aaaa -> Date em UTC
 function parseSheetDate(v) {
@@ -2717,18 +2735,18 @@ function createObraLabelTexture(list, status) {
 
   const main = list.length === 1 ? list[0] : list.slice().sort((a, b) => (STATUS_INFO[b.status]?.prio || 0) - (STATUS_INFO[a.status]?.prio || 0))[0];
   let title = list.length === 1 ? main.servico : `${list.length} obras · ${main.servico}`;
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 34px system-ui, Segoe UI, Arial';
+  ctx.fillStyle = token('--color');
+  ctx.font = `600 34px ${UI_FONT}`;
   while (ctx.measureText(title).width > W - 90 && title.length > 4) title = `${title.slice(0, -2).trimEnd()}…`;
   ctx.fillText(title, 48, 58);
-  ctx.font = '28px system-ui, Segoe UI, Arial';
-  ctx.fillStyle = '#334155';
+  ctx.font = `28px ${UI_FONT}`;
+  ctx.fillStyle = token('--color');
   ctx.fillText(`${main.status} · ${main.pct}%`, 48, 100);
   // barra de progresso
   const bx = 330;
   const bw = W - bx - 40;
   roundRect(ctx, bx, 80, bw, 22, 11);
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = token('--gray-10');
   ctx.fill();
   if (main.pct > 0) {
     roundRect(ctx, bx, 80, Math.max(22, (bw * main.pct) / 100), 22, 11);
@@ -2748,7 +2766,7 @@ function addObraMarker(anchor, list, status) {
   // Balões de blocos vizinhos sobem em degraus para não se sobreporem
   const near = obraMarkers.filter((m) => Math.hypot(m.position.x - c.x, m.position.z - c.z) < 45).length;
   const lift = 16 + near * 16;
-  const mat = new THREE.SpriteMaterial({ map: createObraLabelTexture(list, status), depthTest: false, sizeAttenuation: false });
+  const mat = new THREE.SpriteMaterial({ map: createObraLabelTexture(list, status), depthTest: false, toneMapped: false, fog: false, sizeAttenuation: false });
   const sprite = new THREE.Sprite(mat);
   sprite.center.set(0.5, 0);           // a ponta do balão fica no ponto de ancoragem
   sprite.scale.set(0.2, 0.0525, 1);    // tamanho fixo na tela
@@ -2814,7 +2832,8 @@ function applyObrasToMap() {
   }
   renderObrasPanel();
   const statsEl = document.getElementById('stats');
-  statsEl.textContent += ` · ${obras.length} obra${obras.length === 1 ? '' : 's'}`;
+  // Sem mapa, o aviso de erro fica no lugar das estatísticas
+  if (!statsEl.querySelector('br-message')) statsEl.textContent += ` · ${obras.length} obra${obras.length === 1 ? '' : 's'}`;
 }
 
 // --- Elementos de interface (DOM montado com textContent: dados da planilha nunca viram HTML) ---
@@ -2826,13 +2845,25 @@ function el(tag, cls, text) {
 }
 
 function statusPill(status) {
-  const p = el('span', 'status-pill', status);
-  p.style.background = statusColor(status);
-  return p;
+  const tag = ds('br-tag', { label: status, 'bg-color': statusColor(status), density: 'small' });
+  // O amarelo de alerta pede texto escuro; os demais estados usam texto claro
+  tag.className = status === 'Em andamento' ? 'status-tag texto-escuro' : 'status-tag';
+  return tag;
+}
+
+function statusDot(status) {
+  const dot = el('span', 'dot');
+  dot.style.background = statusColor(status);
+  return dot;
 }
 
 function progressBar(pct, status) {
   const wrap = el('div', 'progress');
+  wrap.setAttribute('role', 'progressbar');
+  wrap.setAttribute('aria-label', 'Execução da obra');
+  wrap.setAttribute('aria-valuemin', '0');
+  wrap.setAttribute('aria-valuemax', '100');
+  wrap.setAttribute('aria-valuenow', String(pct));
   const bar = el('div', 'progress-bar');
   bar.style.width = `${pct}%`;
   bar.style.background = statusColor(status);
@@ -2855,11 +2886,14 @@ function renderObrasInCard(mesh) {
   box.append(el('h3', 'obras-title', list.length === 1 ? 'Obra neste bloco' : `Obras neste bloco (${list.length})`));
   const money = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   for (const o of list) {
-    const card = el('article', 'obra-card');
+    const card = ds('br-card', { class: 'obra-card' });
+    const header = ds('div', { slot: 'header' });
+    const corpo = ds('div', { slot: 'content', class: 'obra-corpo' });
     const head = el('div', 'obra-head');
     head.append(statusPill(o.status));
     if (o.tipo) head.append(el('span', 'obra-tipo', o.tipo));
-    card.append(head, el('div', 'obra-servico', o.servico), progressBar(o.pct, o.status));
+    header.append(head, el('h4', 'obra-servico', o.servico));
+    corpo.append(progressBar(o.pct, o.status));
     const dl = el('dl', 'obra-dados');
     const add = (k, v) => {
       if (v === null || v === undefined || v === '') return;
@@ -2872,9 +2906,9 @@ function renderObrasInCard(mesh) {
     add('Empresa', o.empresa);
     add('Contrato/Processo', o.contrato);
     if (o.valor !== null) add('Valor', money(o.valor));
-    card.append(dl);
-    if (o.descricao) card.append(el('p', 'obra-desc', o.descricao));
-    if (o.observacoes) card.append(el('p', 'obra-obs', o.observacoes));
+    corpo.append(dl);
+    if (o.descricao) corpo.append(el('p', 'obra-desc', o.descricao));
+    if (o.observacoes) corpo.append(el('p', 'obra-obs', o.observacoes));
     if (o.fotos.length) {
       const gal = el('div', 'obra-fotos');
       o.fotos.forEach((src, i) => {
@@ -2882,87 +2916,107 @@ function renderObrasInCard(mesh) {
         img.src = src;
         img.alt = `${o.servico} — foto ${i + 1}`;
         img.loading = 'lazy';
-        img.addEventListener('click', () => openLightbox(o, i));
-        gal.append(img);
+        const btn = el('button', 'obra-foto');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `Ampliar foto ${i + 1} de ${o.fotos.length}: ${o.servico}`);
+        btn.addEventListener('click', () => openLightbox(o, i));
+        btn.append(img);
+        gal.append(btn);
       });
-      card.append(gal);
+      corpo.append(gal);
     }
-    card.append(el('div', 'obra-rodape', `${o.id}${o.atualizacao ? ` · atualizado em ${formatDate(o.atualizacao)}` : ''}`));
+    const rodape = ds('div', { slot: 'footer', class: 'obra-rodape' }, `${o.id}${o.atualizacao ? ` · atualizado em ${formatDate(o.atualizacao)}` : ''}`);
+    card.append(header, corpo, rodape);
     box.append(card);
   }
 }
 
-function renderObrasPanel() {
-  const filters = document.getElementById('obras-filters');
-  const listEl = document.getElementById('obras-list');
-  const source = document.getElementById('obras-source');
-  filters.replaceChildren();
-  listEl.replaceChildren();
+function applyStatusFilter(status) {
+  obrasStatusFilter = status;
+  for (const m of obraMarkers) {
+    const show = !status || m.userData.obras.some((o) => o.status === status);
+    m.visible = show;
+    m.userData.stem.visible = show;
+    m.userData.ring.visible = show;
+  }
+  renderObrasList();
+}
 
+// Os filtros são criados uma vez só: recriá-los a cada escolha tiraria o foco do teclado
+function renderObrasFilters() {
   const counts = {};
   for (const o of obras) counts[o.status] = (counts[o.status] || 0) + 1;
-  const chip = (label, status, n) => {
-    const b = el('button', `chip${obrasStatusFilter === status ? ' active' : ''}`);
-    if (status) {
-      const dot = el('span', 'dot');
-      dot.style.background = statusColor(status);
-      b.append(dot);
-    }
-    b.append(document.createTextNode(`${label} (${n})`));
-    b.addEventListener('click', () => {
-      obrasStatusFilter = status;
-      for (const m of obraMarkers) {
-        const show = !status || m.userData.obras.some((o) => o.status === status);
-        m.visible = show;
-        m.userData.stem.visible = show;
-        m.userData.ring.visible = show;
-      }
-      renderObrasPanel();
+  const filtro = (label, status, n) => {
+    const tag = ds('br-tag', {
+      variant: 'selectable', name: 'filtro-status', value: status || 'todas', density: 'small',
+      label: `${label} (${n})`, selected: obrasStatusFilter === status
     });
-    return b;
+    tag.addEventListener('radioSelected', () => applyStatusFilter(status));
+    return tag;
   };
-  filters.append(chip('Todas', null, obras.length));
-  for (const st of STATUS_ORDER) if (counts[st]) filters.append(chip(st, st, counts[st]));
+  document.getElementById('obras-filters').replaceChildren(
+    filtro('Todas', null, obras.length),
+    ...STATUS_ORDER.filter((st) => counts[st]).map((st) => filtro(st, st, counts[st]))
+  );
+}
 
+/** Item de lista acionável (link em modo "event": o GovBR-DS reserva o modo botão para itens com estado). */
+function actionItem(onActivate, ...children) {
+  const item = ds('br-item', { href: '#mapa', 'navigation-mode': 'event', density: 'small' }, ...children);
+  item.addEventListener('brNavigate', (e) => {
+    e.preventDefault();
+    onActivate();
+  });
+  return item;
+}
+
+function renderObrasList() {
+  const listEl = document.getElementById('obras-list');
   const visible = obras
     .filter((o) => !obrasStatusFilter || o.status === obrasStatusFilter)
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.pct - a.pct);
+  if (!visible.length) {
+    listEl.replaceChildren(el('p', null, obrasLoadError ? 'Dados indisponíveis no momento.' : 'Nenhuma obra encontrada.'));
+    return;
+  }
+  const list = ds('br-list', { divider: true, 'aria-label': 'Obras' });
   for (const o of visible) {
-    const li = el('li', o.meshes.length ? '' : 'sem-bloco');
-    const dot = el('span', 'dot');
-    dot.style.background = statusColor(o.status);
+    const dot = statusDot(o.status);
+    dot.slot = 'start';
     const txt = el('div', 'obra-li-text');
-    txt.append(el('div', 'obra-li-title', o.servico));
     const blocoNome = o.meshes.length ? officialDisplayName(o.meshes[0].userData.official) : `Bloco ${o.ref || '?'} não encontrado`;
-    txt.append(el('div', 'obra-li-sub', `${blocoNome} · ${o.pct}%`));
-    li.append(dot, txt);
-    if (o.meshes.length) {
-      li.addEventListener('click', () => {
-        // no mobile, o detalhe do bloco ganha o botão "‹ Obras" para voltar à lista
-        openedFromObrasList = isMobileLayout();
-        obrasListWasExpanded = obrasPanel.classList.contains('expanded');
-        focusOnBuilding(o.meshes[0]);
-      });
+    txt.append(el('div', 'obra-li-title', o.servico), el('div', 'obra-li-sub', `${o.status} · ${o.pct}% · ${blocoNome}`));
+    if (!o.meshes.length) {
+      list.append(ds('br-item', { density: 'small', class: 'sem-bloco' }, dot, txt));
+      continue;
     }
-    listEl.append(li);
+    list.append(actionItem(() => {
+      // no mobile, o detalhe do bloco ganha o botão "Obras" para voltar à lista
+      openedFromObrasList = isMobileLayout();
+      obrasListWasExpanded = obrasPanel.classList.contains('expanded');
+      focusOnBuilding(o.meshes[0]);
+    }, dot, txt));
   }
-  if (!visible.length) listEl.append(el('li', 'vazio', obrasLoadError ? 'Dados indisponíveis no momento.' : 'Nenhuma obra.'));
+  listEl.replaceChildren(list);
+}
 
-  const parts = [`Fonte: ${obrasSourceLabel}`];
-  if (obrasLoadError) parts.push(`Não foi possível carregar os dados (${obrasLoadError.message}).`);
+function renderObrasPanel() {
+  renderObrasFilters();
+  renderObrasList();
+
+  const avisos = [];
+  if (obrasLoadError) avisos.push(dsMessage('danger', `Não foi possível carregar os dados (${obrasLoadError.message}).`));
   if (obrasNaoLocalizadas.length) {
-    parts.push(`Atenção: ${obrasNaoLocalizadas.length} obra(s) com setor/nº que não existe no mapa oficial: ${obrasNaoLocalizadas.map((o) => o.id || o.servico).join(', ')}.`);
+    avisos.push(dsMessage('warning', `${obrasNaoLocalizadas.length} obra(s) com setor/nº que não existe no mapa oficial: ${obrasNaoLocalizadas.map((o) => o.id || o.servico).join(', ')}.`));
   }
-  source.textContent = parts.join('\n');
-
-  const mobileObrasLabel = document.getElementById('btn-obras-label');
-  if (mobileObrasLabel) {
-    mobileObrasLabel.textContent = obras.length ? `Obras (${obras.length})` : 'Obras';
-  }
+  document.getElementById('obras-avisos').replaceChildren(...avisos);
+  document.getElementById('obras-source').textContent = `Fonte: ${obrasSourceLabel}`;
+  document.getElementById('btn-obras-label').textContent = obras.length ? `Ver obras (${obras.length})` : 'Ver obras';
 }
 
 const obrasPanel = document.getElementById('obras-panel');
 const obrasToggleBtn = document.getElementById('obras-toggle');
+const obrasToggleIcon = document.getElementById('obras-toggle-icon');
 const mobileObrasBtn = document.getElementById('btn-obras-mobile');
 const searchBackdrop = document.getElementById('search-backdrop');
 
@@ -2980,11 +3034,18 @@ function syncMobileSheetClasses() {
   document.body.classList.toggle('sheet-expanded', anyExpanded);
 }
 
+function syncObrasToggle() {
+  const open = !obrasPanel.classList.contains('collapsed');
+  const icon = isMobileLayout() ? 'times' : open ? 'chevron-up' : 'chevron-down';
+  obrasToggleIcon.setAttribute('icon-name', `fa-solid:${icon}`);
+  obrasToggleBtn.setAttribute('aria-label', open ? 'Recolher lista de obras' : 'Expandir lista de obras');
+  obrasToggleBtn.setAttribute('aria-expanded', String(open));
+}
+
 function setObrasPanelOpen(open) {
   obrasPanel.classList.toggle('collapsed', !open);
   if (!open) obrasPanel.classList.remove('expanded');
-  obrasToggleBtn.textContent = open ? (isMobileLayout() ? '×' : '–') : '+';
-  if (mobileObrasBtn) mobileObrasBtn.classList.toggle('active', open);
+  syncObrasToggle();
   if (open && isMobileLayout()) {
     hideInfoCard();
     closeMobileSearch();
@@ -3004,7 +3065,7 @@ function setupSheetDrag(sheetEl, onClose) {
 
   dragZone.addEventListener('pointerdown', (e) => {
     if (isDesktopLayout()) return;
-    if (e.target.closest('button')) return;
+    if (e.target.closest('br-button')) return;
     dragging = true;
     moved = false;
     startY = e.clientY;
@@ -3079,7 +3140,14 @@ if (mobileObrasBtn) {
   });
 }
 
-// Mobile-first: #obras-panel começa recolhido no HTML; em desktop (min-width: 769px) abre por padrão
+// Atalho de teclado "Ir para a lista de obras": no layout móvel o painel está recolhido, então abre antes
+document.querySelector('br-skip-link').addEventListener('brSkipLinkNavigate', (e) => {
+  if (e.detail.target !== '#obras-panel') return;
+  setObrasPanelOpen(true);
+  obrasPanel.focus();
+});
+
+// Mobile-first: #obras-panel começa recolhido no HTML; em desktop (desktopMq) abre por padrão
 setObrasPanelOpen(isDesktopLayout());
 
 desktopMq.addEventListener('change', (e) => {
@@ -3100,7 +3168,8 @@ function showLightboxPhoto() {
 function openLightbox(obra, i) {
   lbState = { obra, i };
   showLightboxPhoto();
-  lightbox.classList.remove('hidden');
+  for (const id of ['lb-prev', 'lb-next']) document.getElementById(id).classList.toggle('hidden', obra.fotos.length < 2);
+  lightbox.show = true;
 }
 function stepLightbox(d) {
   if (!lbState) return;
@@ -3108,11 +3177,17 @@ function stepLightbox(d) {
   lbState.i = (lbState.i + d + n) % n;
   showLightboxPhoto();
 }
-const closeLightbox = () => { lightbox.classList.add('hidden'); lbState = null; };
-document.getElementById('lb-close').addEventListener('click', closeLightbox);
+const closeLightbox = () => { lightbox.show = false; lbState = null; };
+lightbox.addEventListener('brModalClose', () => { lbState = null; });
 document.getElementById('lb-prev').addEventListener('click', () => stepLightbox(-1));
 document.getElementById('lb-next').addEventListener('click', () => stepLightbox(1));
-lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
+// Clique no fundo escurecido (o alvo é o próprio <dialog>, fora da caixa dele)
+lightbox.addEventListener('click', (e) => {
+  const dialog = e.composedPath()[0];
+  if (dialog.tagName !== 'DIALOG') return;
+  const b = dialog.getBoundingClientRect();
+  if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) closeLightbox();
+});
 let lbTouchStartX = null;
 lightbox.addEventListener('touchstart', (e) => {
   if (e.touches.length === 1) lbTouchStartX = e.touches[0].clientX;
@@ -3232,49 +3307,33 @@ document.getElementById('info-close').addEventListener('click', hideInfoCard);
 
 const searchInput = document.getElementById('search-input');
 const searchResults = document.getElementById('search-results');
-const searchClearBtn = document.getElementById('search-clear');
 
 function closeMobileSearch() {
   document.body.classList.remove('search-open');
-  if (searchBackdrop) searchBackdrop.classList.add('hidden');
+  searchBackdrop.classList.add('hidden');
   searchResults.classList.add('hidden');
-  searchInput.blur();
+  // O campo nativo fica no Shadow DOM do br-input
+  searchInput.shadowRoot?.activeElement?.blur();
 }
 
-function updateSearchClearBtn() {
-  if (!searchClearBtn) return;
-  const hasValue = searchInput.value.trim().length > 0;
-  const isOpen = document.body.classList.contains('search-open');
-  searchClearBtn.classList.toggle('hidden', !(hasValue || (isOpen && isMobileLayout())));
-}
-
-searchInput.addEventListener('focus', () => {
-  if (isMobileLayout()) {
-    setObrasPanelOpen(false);
-    hideInfoCard();
-    document.body.classList.add('search-open');
-    if (searchBackdrop) searchBackdrop.classList.remove('hidden');
-  }
-  updateSearchClearBtn();
+searchInput.addEventListener('focusin', () => {
+  if (!isMobileLayout()) return;
+  setObrasPanelOpen(false);
+  hideInfoCard();
+  document.body.classList.add('search-open');
+  searchBackdrop.classList.remove('hidden');
 });
 
-if (searchBackdrop) {
-  searchBackdrop.addEventListener('click', closeMobileSearch);
-}
+searchBackdrop.addEventListener('click', closeMobileSearch);
 
-if (searchClearBtn) {
-  searchClearBtn.addEventListener('click', () => {
-    searchInput.value = '';
-    searchResults.innerHTML = '';
-    closeMobileSearch();
-    updateSearchClearBtn();
-  });
-}
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMobileSearch();
+});
 
+// 'input' nativo: não dispara quando o app preenche o campo com o bloco escolhido
 searchInput.addEventListener('input', () => {
-  updateSearchClearBtn();
-  const q = searchInput.value.trim().toLowerCase();
-  searchResults.innerHTML = '';
+  const q = (searchInput.value || '').trim().toLowerCase();
+  searchResults.replaceChildren();
   if (!q) {
     searchResults.classList.add('hidden');
     return;
@@ -3292,21 +3351,18 @@ searchInput.addEventListener('input', () => {
     .slice(0, 10);
 
   if (matches.length === 0) {
-    searchResults.classList.add('hidden');
-    return;
+    searchResults.append(el('p', 'sem-resultado', 'Nenhum bloco encontrado. Confira o nome ou a sigla.'));
+  } else {
+    const list = ds('br-list', { divider: true, 'aria-label': 'Blocos encontrados' });
+    for (const mesh of matches) {
+      list.append(actionItem(() => {
+        focusOnBuilding(mesh);
+        searchInput.value = mesh.userData.name;
+        closeMobileSearch();
+      }, mesh.userData.name));
+    }
+    searchResults.append(list);
   }
-
-  matches.forEach((mesh) => {
-    const li = document.createElement('li');
-    li.textContent = mesh.userData.name;
-    li.addEventListener('click', () => {
-      focusOnBuilding(mesh);
-      searchInput.value = mesh.userData.name;
-      closeMobileSearch();
-      updateSearchClearBtn();
-    });
-    searchResults.appendChild(li);
-  });
   searchResults.classList.remove('hidden');
 });
 
@@ -3316,10 +3372,7 @@ function handleResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
-  if (obrasToggleBtn) {
-    const open = !obrasPanel.classList.contains('collapsed');
-    obrasToggleBtn.textContent = open ? (isMobileLayout() ? '×' : '–') : '+';
-  }
+  syncObrasToggle();
 }
 
 window.addEventListener('resize', handleResize);
@@ -3380,7 +3433,9 @@ function animate() {
   renderer.render(scene, camera);
 }
 
-Promise.all([loadOfficialNames(), loadObras(), USE_FACADE_TEXTURES ? loadFacadeConfig() : Promise.resolve()])
+// A Rawline precisa estar carregada antes de desenhar textos em canvas
+const fontsReady = Promise.all(['400', '600', '700'].map((w) => document.fonts.load(`${w} 28px Rawline`))).catch(() => {});
+Promise.all([loadOfficialNames(), loadObras(), fontsReady, USE_FACADE_TEXTURES ? loadFacadeConfig() : Promise.resolve()])
   .then(() => loadCampus('sede'))
   .then(applyObrasToMap);
 scheduleFrame();

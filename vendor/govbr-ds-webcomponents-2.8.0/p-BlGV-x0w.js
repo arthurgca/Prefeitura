@@ -1,0 +1,5 @@
+/*!
+ * Construído por SERPRO
+ * © https://serpro.gov.br/ - MIT License.
+ */
+const n=new WeakMap;function t(t,o){n.get(t)?.delete(o)}function o(t,o,e,r,i){const a=function(t){let o=n.get(t);return o||(o=new Map,n.set(t,o)),o}(t),u=function(n){if(null===n)return"null";if(void 0===n)return"undefined";if("string"==typeof n){const t=JSON.stringify(n);return t.length>120?`${t.slice(0,116)}..."`:t}return"number"==typeof n||"boolean"==typeof n||"bigint"==typeof n?String(n):Array.isArray(n)?`[Array(${n.length})]`:n instanceof Date?"[Date]":"function"==typeof n?"[Function]":"[Object]"}(e);if(a.get(o)===u)return;a.set(o,u);const c=t.localName||t.tagName.toLowerCase();console.warn(`[${c}] Prop "${o}" recebeu ${u}. ${r} ${i}`)}function e(n,t,o,e){console.warn(`[${n}]: valor invalido para "${t}": "${String(o)}". Usando valor padrao "${e}".`)}export{t as c,o as r,e as w}
