@@ -28,3 +28,10 @@ services:
       - OBRAS_SHEET_NAME=${OBRAS_SHEET_NAME:-Obras}
       - SHEETS_CACHE_SECONDS=${SHEETS_CACHE_SECONDS:-60}
       - ALLOW_SAMPLE_FALLBACK=${ALLOW_SAMPLE_FALLBACK:-true}
+      - SNAPSHOT_DIR=${SNAPSHOT_DIR:-/app/dados/snapshot}
+      - ALLOW_EMPTY_SNAPSHOT=${ALLOW_EMPTY_SNAPSHOT:-false}
+    volumes:
+      - obras-snapshot:/app/dados/snapshot
+
+volumes:
+  obras-snapshot:

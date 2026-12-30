@@ -2946,10 +2946,10 @@ function renderObrasPanel() {
     }
     listEl.append(li);
   }
-  if (!visible.length) listEl.append(el('li', 'vazio', obrasLoadError ? 'Planilha indisponível.' : 'Nenhuma obra.'));
+  if (!visible.length) listEl.append(el('li', 'vazio', obrasLoadError ? 'Dados indisponíveis no momento.' : 'Nenhuma obra.'));
 
   const parts = [`Fonte: ${obrasSourceLabel}`];
-  if (obrasLoadError) parts.push(`Erro ao ler a planilha (${obrasLoadError.message}).`);
+  if (obrasLoadError) parts.push(`Não foi possível carregar os dados (${obrasLoadError.message}).`);
   if (obrasNaoLocalizadas.length) {
     parts.push(`Atenção: ${obrasNaoLocalizadas.length} obra(s) com setor/nº que não existe no mapa oficial: ${obrasNaoLocalizadas.map((o) => o.id || o.servico).join(', ')}.`);
   }

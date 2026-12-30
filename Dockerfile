@@ -27,6 +27,8 @@ COPY --chown=app:app vendor ./vendor
 COPY --chown=app:app mapas ./mapas
 COPY --chown=app:app dados ./dados
 
+RUN mkdir -p /app/dados/snapshot && chown -R app:app /app/dados/snapshot
+
 USER app
 
 EXPOSE 8080

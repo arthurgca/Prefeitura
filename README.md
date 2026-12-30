@@ -11,7 +11,7 @@ Mapa 3D interativo do **Campus Campina Grande (Sede)** da Universidade Federal d
 - **Fotos direto na planilha**: suporte nativo a imagens inseridas diretamente nas células (ou sobre as células) do Google Sheets / Excel, exibidas nos detalhes do bloco e em galeria *lightbox* com suporte a *swipe*.
 - **Interface *mobile-first***: barra de busca flutuante compacta, controles ergonômicos para o polegar e *bottom sheets* arrastáveis (meia-altura / tela cheia) em celulares, mantendo painéis laterais completos no desktop.
 - **Navegação estilo mapa**: no computador, arrastar move, botão direito (ou `Ctrl`/`Shift` + arrastar) gira, a roda dá zoom no cursor e `WASD`/setas também movem; no celular, um dedo move, a pinça dá zoom (e gira ao torcer) e dois dedos lado a lado giram/inclinam.
-- **Proxy seguro em Python**: evita erros de CORS do Google Sheets, filtra apenas as colunas públicas da aba configurada (sem expor o `.xlsx` bruto ou abas internas), bloqueia arquivos não-raster (como `.svg`) e aplica cabeçalhos de segurança (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- **Snapshot validado em disco & privacidade**: o servidor em Python sincroniza a planilha em segundo plano, valida a existência da aba `Obras` e dos cabeçalhos obrigatórios, filtra apenas as colunas públicas e imagens raster seguras, e salva um snapshot atômico em disco (`SNAPSHOT_DIR`, persistido em volume mesmo com container `read_only`). O mapa 3D consome somente esse snapshot — nunca expõe a planilha, o link do Google Sheets nem abas internas (como `Rascunho`, `Instruções` e `Blocos`), e continua no ar mesmo se o Google Sheets oscilar ou houver erro temporário de edição.
 
 ---
 
@@ -68,9 +68,17 @@ Acesse: **http://localhost:8080** (healthcheck em `http://localhost:8080/healthz
 
 ---
 
-## Como preencher a planilha de obras
+## Como preencher a planilha de obras (fluxo `Rascunho` → `Obras`)
 
-Mantenha uma aba chamada **`Obras`** (ou ajuste `OBRAS_SHEET_NAME`) com os cabeçalhos abaixo:
+A planilha-modelo possui 4 abas:
+- **`Obras`** *(produção)*: única aba lida pelo servidor para gerar o snapshot publicado no mapa 3D.
+- **`Rascunho`**: cópia com a mesma estrutura, validações e fórmulas de `Obras`, para cadastrar e revisar obras sem publicar antes da hora. Quando pronta, copie/mova a linha para `Obras`.
+- **`Instruções`**: guia de uso para a equipe.
+- **`Blocos`**: tabela oficial usada pela fórmula automática de nome do bloco.
+
+> **Dica no Google Sheets:** proteja a aba `Obras` (*Dados → Proteger páginas e intervalos*) para que apenas responsáveis aprovados publiquem, mantendo a aba `Rascunho` aberta para a equipe.
+
+Mantenha a aba **`Obras`** (ou ajuste `OBRAS_SHEET_NAME`) com os cabeçalhos abaixo:
 
 | Coluna | Descrição |
 |---|---|
@@ -96,7 +104,7 @@ Mantenha uma aba chamada **`Obras`** (ou ajuste `OBRAS_SHEET_NAME`) com os cabe�
 ### Como adicionar fotos
 - **Direto na planilha (recomendado):** use *Inserir → Imagem → Inserir imagem na célula* (ou *Sobre as células*) na linha da obra. Para várias fotos na mesma obra, crie colunas extras como `Foto 1`, `Foto 2`, `Foto 3` na mesma linha.
 - **Via link:** também é possível colar URLs `https://` (incluindo links públicos do Google Drive) ou caminhos locais em `dados/fotos/` separados por `;` ou quebra de linha.
-- **Privacidade:** apenas as colunas públicas listadas acima são enviadas ao navegador em `/api/obras.json`; outras abas ou colunas extras da planilha não são expostas.
+- **Privacidade e resiliência:** apenas as colunas públicas da aba `Obras` são gravadas no snapshot servido em `/api/obras.json` e `/api/obras-media/`. O navegador nunca tem acesso ao `.xlsx` bruto, ao link da planilha no Google Drive nem às abas `Rascunho`, `Instruções` ou `Blocos`. Se a aba `Obras` perder cabeçalhos obrigatórios, for renomeada ou esvaziada acidentalmente, o servidor rejeita a atualização e mantém o último snapshot válido no ar.
 
 ---
 

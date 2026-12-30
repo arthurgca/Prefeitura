@@ -1,14 +1,16 @@
-"""Servidor HTTP para Obras - Prefeitura Universitária - UFCG com proxy para Google Sheets.
+"""Servidor HTTP para Obras - Prefeitura Universitária - UFCG com snapshot validado em disco.
 
-Lê o link da planilha a partir da variável de ambiente GOOGLE_SHEETS_URL (via .env),
-evita problemas de CORS no navegador, extrai apenas os campos públicos da aba de obras
-e imagens raster embutidas (.xlsx / Google Sheets), e faz fallback para dados/obras.xlsx
-quando a variável não está configurada.
+Lê a planilha configurada em GOOGLE_SHEETS_URL (via .env) ou dados/obras.xlsx,
+valida a aba pública configurada (padrão: Obras — ignorando abas internas como Rascunho),
+filtra somente as colunas públicas e imagens raster embutidas, persiste um snapshot
+validado em disco (SNAPSHOT_DIR) e alimenta o mapa 3D exclusivamente a partir desse
+snapshot — nunca expondo a planilha original nem sua URL ao navegador.
 """
 
 from __future__ import annotations
 
 import csv
+import datetime
 import gzip
 import hashlib
 import io
@@ -90,12 +92,23 @@ PUBLIC_COLUMNS = (
     "Observações",
 )
 PUBLIC_COLUMNS_LOOKUP = {col.strip().lower(): col for col in PUBLIC_COLUMNS}
+REQUIRED_COLUMNS = (
+    "Setor",
+    "Nº no mapa",
+    "Serviço",
+    "Status",
+)
 EXTRA_PHOTO_COL_RE = re.compile(r"^fotos?(?:\s*\d+)?$", re.IGNORECASE)
+MEDIA_FILENAME_RE = re.compile(r"^[0-9a-f]{16}\.(?:png|jpg|gif|webp)$")
 
 NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 CELL_REF_RE = re.compile(r"^([A-Za-z]+)(\d+)$")
 IMAGE_FORMULA_RE = re.compile(r'IMAGE\(\s*"([^"]+)"', re.IGNORECASE)
 DISPIMG_FORMULA_RE = re.compile(r'DISPIMG\(\s*"([^"]+)"', re.IGNORECASE)
+
+
+class SnapshotValidationError(RuntimeError):
+    """Erro lançado quando a planilha baixada falha na validação estrutural."""
 
 DEFAULT_CSP = (
     "default-src 'self'; "
@@ -144,6 +157,8 @@ SHEETS_CACHE_SECONDS = max(0, int(os.environ.get("SHEETS_CACHE_SECONDS", "60")))
 SHEETS_TIMEOUT_SECONDS = max(5, int(os.environ.get("SHEETS_TIMEOUT_SECONDS", "20")))
 ALLOW_SAMPLE_FALLBACK = _env_bool("ALLOW_SAMPLE_FALLBACK", True)
 SOCKET_TIMEOUT_SECONDS = max(5, int(os.environ.get("SOCKET_TIMEOUT_SECONDS", "15")))
+SNAPSHOT_DIR = Path(os.environ.get("SNAPSHOT_DIR", str(BASE_DIR / "dados" / "snapshot"))).resolve()
+ALLOW_EMPTY_SNAPSHOT = _env_bool("ALLOW_EMPTY_SNAPSHOT", False)
 
 
 def normalize_google_sheets_url(raw_url: str) -> str:
@@ -361,9 +376,22 @@ def _filter_public_row(raw_row: dict[str, object], embedded_urls: list[str]) -> 
     return out
 
 
+def _validate_headers(header_names: list[str], sheet_label: str) -> None:
+    """Garante que os cabeçalhos obrigatórios existem antes de aceitar um snapshot."""
+    normalized = {h.strip().lower() for h in header_names if h and h.strip()}
+    missing = [col for col in REQUIRED_COLUMNS if col.strip().lower() not in normalized]
+    if missing:
+        raise SnapshotValidationError(
+            f"Cabeçalhos obrigatórios ausentes em '{sheet_label}': {', '.join(missing)}."
+        )
+
+
 def parse_csv_obras(raw_bytes: bytes) -> tuple[list[dict[str, object]], dict[str, tuple[bytes, str]]]:
     text = raw_bytes.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise SnapshotValidationError("CSV sem linha de cabeçalho válida.")
+    _validate_headers(list(reader.fieldnames), OBRAS_SHEET_NAME)
     rows: list[dict[str, object]] = []
     for raw_row in reader:
         cleaned = _filter_public_row(raw_row, [])
@@ -375,7 +403,7 @@ def parse_csv_obras(raw_bytes: bytes) -> tuple[list[dict[str, object]], dict[str
 def parse_xlsx_obras(
     xlsx_bytes: bytes, sheet_name: str
 ) -> tuple[list[dict[str, object]], dict[str, tuple[bytes, str]]]:
-    """Lê a aba alvo do .xlsx, filtra apenas colunas públicas e extrai imagens raster embutidas."""
+    """Lê exclusivamente a aba alvo do .xlsx, valida cabeçalhos, filtra colunas públicas e extrai fotos raster."""
     if not zipfile.is_zipfile(io.BytesIO(xlsx_bytes)):
         return parse_csv_obras(xlsx_bytes)
 
@@ -387,10 +415,10 @@ def parse_xlsx_obras(
     with zipfile.ZipFile(io.BytesIO(xlsx_bytes), "r") as zf:
         all_names = zf.namelist()
         if len(all_names) > MAX_ZIP_ENTRIES:
-            raise RuntimeError("Planilha .xlsx excede o número máximo de entradas internas permitido.")
+            raise SnapshotValidationError("Planilha .xlsx excede o número máximo de entradas internas permitido.")
         names = set(all_names)
         if "xl/workbook.xml" not in names:
-            return [], {}
+            raise SnapshotValidationError("Arquivo .xlsx inválido: xl/workbook.xml ausente.")
 
         def register_media(zip_media_path: str) -> str | None:
             nonlocal total_media_bytes
@@ -412,7 +440,7 @@ def parse_xlsx_obras(
                 media_files[fname] = (raw, ctype)
             return f"./api/obras-media/{fname}"
 
-        # 1. Localiza o XML da aba alvo
+        # 1. Localiza o XML da aba alvo (exige que a aba configurada exista — nunca cai em Rascunho/outra aba)
         wb_rels = _parse_rels(zf, "xl/_rels/workbook.xml.rels")
         wb_root = ET.fromstring(_read_zip_limited(zf, "xl/workbook.xml", MAX_XML_ENTRY_BYTES))
         sheets: list[tuple[str, str]] = []
@@ -423,21 +451,24 @@ def parse_xlsx_obras(
                 if rid in wb_rels:
                     sheets.append((sname, wb_rels[rid][1]))
         if not sheets:
-            return [], {}
+            raise SnapshotValidationError("Planilha .xlsx não contém nenhuma aba legível.")
 
-        target_sheet_path = sheets[0][1]
+        target_sheet_path: str | None = None
         for sname, spath in sheets:
             if sname == sheet_name:
                 target_sheet_path = spath
                 break
-        else:
+        if target_sheet_path is None:
             for sname, spath in sheets:
                 if sname.strip().lower() == sheet_name.strip().lower():
                     target_sheet_path = spath
                     break
 
-        if target_sheet_path not in names:
-            return [], {}
+        if target_sheet_path is None or target_sheet_path not in names:
+            available = ", ".join(s for s, _ in sheets)
+            raise SnapshotValidationError(
+                f"Aba obrigatória '{sheet_name}' não encontrada na planilha (abas disponíveis: {available})."
+            )
 
         shared_strings = _parse_shared_strings(zf, names)
 
@@ -628,7 +659,7 @@ def parse_xlsx_obras(
 
     # Monta linhas filtradas apenas com colunas públicas
     if not rows_cells:
-        return [], media_files
+        raise SnapshotValidationError(f"Aba '{sheet_name}' está vazia (sem cabeçalhos).")
 
     header_row_num = min(rows_cells.keys())
     headers: dict[int, str] = {
@@ -636,6 +667,7 @@ def parse_xlsx_obras(
         for col, val in rows_cells[header_row_num].items()
         if val is not None and str(val).strip()
     }
+    _validate_headers(list(headers.values()), sheet_name)
 
     public_rows: list[dict[str, object]] = []
     for row_num in sorted(rows_cells.keys()):
@@ -653,9 +685,6 @@ def parse_xlsx_obras(
         if cleaned:
             public_rows.append(cleaned)
 
-    if media_files:
-        print(f"[Obras PU-UFCG] Extraídas {len(media_files)} imagem(ns) embutida(s) da planilha.", flush=True)
-
     return public_rows, media_files
 
 
@@ -670,11 +699,16 @@ mimetypes.add_type("image/webp", ".webp")
 
 _cache_lock = threading.Lock()
 _fetch_lock = threading.Lock()
-_cache: dict[str, object] = {
+_stop_event = threading.Event()
+_snapshot_state: dict[str, object] = {
     "rows": None,
     "media_files": {},
-    "expires_at": 0.0,
+    "updated_at": None,
+    "content_hash": None,
+    "next_sync_at": 0.0,
     "local_mtime": -1.0,
+    "last_sync_ok": False,
+    "last_error": None,
 }
 
 _gzip_cache_lock = threading.Lock()
@@ -684,137 +718,319 @@ MAX_GZIP_CACHE_ENTRIES = 64
 
 def _public_source_label() -> str:
     if RESOLVED_SHEETS_URL:
-        return "Planilha oficial — Prefeitura Universitária"
+        return "Prefeitura Universitária — UFCG"
     return "Dados de demonstração"
 
 
-def _stale_fallback_or_raise(log_msg: str, client_msg: str, exc: Exception | None = None) -> list[dict[str, object]]:
-    """Registra o erro completo no servidor e devolve cache anterior quando disponível."""
-    print(f"[Obras PU-UFCG] AVISO: {log_msg}", file=sys.stderr, flush=True)
-    with _cache_lock:
-        if _cache["rows"] is not None:
-            # Cooldown curto para não sobrecarregar o Google Sheets durante instabilidades
-            backoff = min(max(SHEETS_CACHE_SECONDS, 15), 30)
-            _cache["expires_at"] = time.monotonic() + backoff
-            return list(_cache["rows"])
-    if exc is not None:
-        raise RuntimeError(client_msg) from exc
-    raise RuntimeError(client_msg)
+def _utc_now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def get_obras_data() -> list[dict[str, object]]:
-    """Retorna somente as linhas públicas filtradas das obras, com cache e proteção anti-thundering-herd."""
-    if RESOLVED_SHEETS_URL:
-        now = time.monotonic()
+def _compute_snapshot_hash(
+    rows: list[dict[str, object]], media_files: dict[str, tuple[bytes, str]]
+) -> str:
+    h = hashlib.sha256()
+    h.update(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+    for fname in sorted(media_files.keys()):
+        raw, ctype = media_files[fname]
+        h.update(fname.encode("ascii"))
+        h.update(ctype.encode("ascii"))
+        h.update(hashlib.sha256(raw).digest())
+    return h.hexdigest()
+
+
+def _snapshot_json_path() -> Path:
+    return SNAPSHOT_DIR / "obras.json"
+
+
+def _snapshot_media_dir() -> Path:
+    return SNAPSHOT_DIR / "media"
+
+
+def _load_snapshot_from_disk() -> bool:
+    """Carrega o último snapshot validado persistido em disco (se existir e estiver íntegro)."""
+    snap_path = _snapshot_json_path()
+    if not snap_path.is_file():
+        return False
+    try:
+        payload = json.loads(snap_path.read_text(encoding="utf-8"))
+        rows = payload.get("rows")
+        if not isinstance(rows, list):
+            raise ValueError("Campo 'rows' inválido no snapshot.")
+        updated_at = payload.get("updated_at")
+        if not isinstance(updated_at, str) or not updated_at:
+            updated_at = _utc_now_iso()
+
+        media_dir = _snapshot_media_dir()
+        media_files: dict[str, tuple[bytes, str]] = {}
+        total_media_bytes = 0
+        if media_dir.is_dir():
+            for entry in media_dir.iterdir():
+                if not entry.is_file() or not MEDIA_FILENAME_RE.fullmatch(entry.name):
+                    continue
+                if entry.stat().st_size > MAX_IMAGE_BYTES:
+                    continue
+                raw = entry.read_bytes()
+                detected = _detect_raster_image(raw)
+                if detected is None:
+                    continue
+                _ext, ctype = detected
+                if total_media_bytes + len(raw) > MAX_TOTAL_MEDIA_BYTES:
+                    break
+                total_media_bytes += len(raw)
+                media_files[entry.name] = (raw, ctype)
+
+        content_hash = _compute_snapshot_hash(rows, media_files)
         with _cache_lock:
-            if _cache["rows"] is not None and now < float(_cache["expires_at"]):
-                return list(_cache["rows"])
+            _snapshot_state["rows"] = rows
+            _snapshot_state["media_files"] = media_files
+            _snapshot_state["updated_at"] = updated_at
+            _snapshot_state["content_hash"] = content_hash
+        print(
+            f"[Obras PU-UFCG] Snapshot carregado do disco: {len(rows)} obra(s), "
+            f"{len(media_files)} foto(s) (atualizado em {updated_at}).",
+            flush=True,
+        )
+        return True
+    except Exception as exc:
+        print(f"[Obras PU-UFCG] AVISO: snapshot em disco inválido/ilegível ({exc}).", file=sys.stderr, flush=True)
+        return False
 
-        with _fetch_lock:
-            now = time.monotonic()
-            with _cache_lock:
-                if _cache["rows"] is not None and now < float(_cache["expires_at"]):
-                    return list(_cache["rows"])
 
-            req = urllib.request.Request(
-                RESOLVED_SHEETS_URL,
-                headers={
-                    "User-Agent": "Obras-PU-UFCG/1.0",
-                    "Accept": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, text/csv, */*",
-                },
+def _save_snapshot_to_disk(
+    rows: list[dict[str, object]],
+    media_files: dict[str, tuple[bytes, str]],
+    updated_at: str,
+    content_hash: str,
+) -> None:
+    """Persiste o snapshot validado em disco de forma atômica e limpa mídias órfãs."""
+    media_dir = _snapshot_media_dir()
+    media_dir.mkdir(parents=True, exist_ok=True)
+
+    for fname, (raw, _ctype) in media_files.items():
+        if not MEDIA_FILENAME_RE.fullmatch(fname):
+            continue
+        dest = media_dir / fname
+        if dest.is_file() and dest.stat().st_size == len(raw):
+            continue
+        tmp_media = media_dir / f".{fname}.tmp"
+        tmp_media.write_bytes(raw)
+        os.replace(tmp_media, dest)
+
+    payload = {
+        "version": 1,
+        "updated_at": updated_at,
+        "content_hash": content_hash,
+        "row_count": len(rows),
+        "rows": rows,
+    }
+    snap_path = _snapshot_json_path()
+    tmp_json = SNAPSHOT_DIR / ".obras.json.tmp"
+    tmp_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_json, snap_path)
+
+    valid_names = set(media_files.keys())
+    for entry in media_dir.iterdir():
+        if entry.is_file() and entry.name not in valid_names and not entry.name.startswith("."):
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+
+
+def _download_source_bytes() -> tuple[bytes, float]:
+    """Baixa os bytes brutos da fonte (Google Sheets ou dados/obras.xlsx)."""
+    if RESOLVED_SHEETS_URL:
+        req = urllib.request.Request(
+            RESOLVED_SHEETS_URL,
+            headers={
+                "User-Agent": "Obras-PU-UFCG/1.0",
+                "Accept": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, text/csv, */*",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=SHEETS_TIMEOUT_SECONDS) as resp:
+                data = resp.read(MAX_XLSX_BYTES + 1)
+                ctype = resp.headers.get(
+                    "Content-Type",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise RuntimeError(
+                    f"Acesso negado pela fonte remota (HTTP {exc.code}). "
+                    "Verifique o compartilhamento da planilha."
+                ) from exc
+            raise RuntimeError(f"Erro HTTP {exc.code} ao baixar a planilha remota.") from exc
+        except Exception as exc:
+            raise RuntimeError(f"Falha de conexão com a fonte remota: {exc}") from exc
+
+        if len(data) > MAX_XLSX_BYTES:
+            raise SnapshotValidationError(
+                f"Planilha excede o limite máximo de {MAX_XLSX_BYTES // (1024 * 1024)} MB."
             )
-            try:
-                with urllib.request.urlopen(req, timeout=SHEETS_TIMEOUT_SECONDS) as resp:
-                    data = resp.read(MAX_XLSX_BYTES + 1)
-                    ctype = resp.headers.get(
-                        "Content-Type",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-            except urllib.error.HTTPError as exc:
-                if exc.code in (401, 403):
-                    return _stale_fallback_or_raise(
-                        f"Acesso negado pelo Google Sheets (HTTP {exc.code}).",
-                        "A planilha oficial não está acessível no momento (permissão negada).",
-                        exc,
-                    )
-                return _stale_fallback_or_raise(
-                    f"Erro HTTP {exc.code} ao baixar a planilha do Google Sheets.",
-                    "Não foi possível atualizar a planilha de obras no momento. Tente novamente em instantes.",
-                    exc,
-                )
-            except Exception as exc:
-                return _stale_fallback_or_raise(
-                    f"Falha ao conectar ao Google Sheets: {exc}",
-                    "Não foi possível conectar à planilha de obras no momento. Tente novamente em instantes.",
-                    exc,
-                )
 
-            if len(data) > MAX_XLSX_BYTES:
-                return _stale_fallback_or_raise(
-                    f"Planilha excede o limite máximo de {MAX_XLSX_BYTES // (1024 * 1024)} MB.",
-                    "A planilha de obras excedeu o limite de tamanho suportado.",
-                )
-
-            lower_ct = ctype.lower()
-            head_bytes = data[:256].lstrip().lower()
-            if "text/html" in lower_ct or head_bytes.startswith((b"<!doctype html", b"<html")):
-                return _stale_fallback_or_raise(
-                    "Google Sheets retornou HTML em vez da planilha (.xlsx/.csv).",
-                    "A planilha oficial está temporariamente indisponível ou sem permissão pública.",
-                )
-
-            try:
-                rows, media_files = parse_xlsx_obras(data, OBRAS_SHEET_NAME)
-            except Exception as exc:
-                return _stale_fallback_or_raise(
-                    f"Falha ao interpretar planilha remota: {exc}",
-                    "Não foi possível ler os dados da planilha de obras no momento.",
-                    exc,
-                )
-
-            with _cache_lock:
-                _cache["rows"] = rows
-                _cache["media_files"] = media_files
-                _cache["expires_at"] = time.monotonic() + SHEETS_CACHE_SECONDS
-            return list(rows)
+        lower_ct = ctype.lower()
+        head_bytes = data[:256].lstrip().lower()
+        if "text/html" in lower_ct or head_bytes.startswith((b"<!doctype html", b"<html")):
+            raise SnapshotValidationError(
+                "A fonte remota retornou HTML em vez de planilha (.xlsx/.csv)."
+            )
+        return data, -1.0
 
     # Fallback local: dados/obras.xlsx (desativável em produção via ALLOW_SAMPLE_FALLBACK=false)
     if not ALLOW_SAMPLE_FALLBACK:
-        print(
-            "[Obras PU-UFCG] ERRO: GOOGLE_SHEETS_URL não definido e ALLOW_SAMPLE_FALLBACK=false.",
-            file=sys.stderr,
-            flush=True,
-        )
-        raise FileNotFoundError("Planilha oficial de obras não configurada no servidor.")
+        raise FileNotFoundError("GOOGLE_SHEETS_URL não definido e ALLOW_SAMPLE_FALLBACK=false.")
 
     if not LOCAL_OBRAS_FILE.is_file():
-        print(
-            f"[Obras PU-UFCG] ERRO: GOOGLE_SHEETS_URL não definido e {LOCAL_OBRAS_FILE} não encontrado.",
-            file=sys.stderr,
-            flush=True,
-        )
-        raise FileNotFoundError("Planilha de obras indisponível no servidor.")
+        raise FileNotFoundError(f"GOOGLE_SHEETS_URL não definido e {LOCAL_OBRAS_FILE} não encontrado.")
 
     st = LOCAL_OBRAS_FILE.stat()
     if st.st_size > MAX_XLSX_BYTES:
-        raise RuntimeError("O arquivo local de obras excede o limite de tamanho suportado.")
+        raise SnapshotValidationError(
+            f"Arquivo local excede o limite máximo de {MAX_XLSX_BYTES // (1024 * 1024)} MB."
+        )
+    return LOCAL_OBRAS_FILE.read_bytes(), st.st_mtime
 
-    with _cache_lock:
-        if _cache["rows"] is not None and float(_cache["local_mtime"]) == st.st_mtime:
-            return list(_cache["rows"])
 
+def sync_snapshot(force: bool = False) -> bool:
+    """Sincroniza a fonte, valida a aba de produção e persiste o snapshot em disco.
+
+    Retorna True se obteve dados válidos (atualizados ou inalterados) e False em erro
+    (preservando o último snapshot válido já carregado/salvo em disco).
+    """
     with _fetch_lock:
+        now = time.monotonic()
         with _cache_lock:
-            if _cache["rows"] is not None and float(_cache["local_mtime"]) == st.st_mtime:
-                return list(_cache["rows"])
+            has_snapshot = _snapshot_state["rows"] is not None
+            prev_rows = _snapshot_state["rows"] or []
+            prev_hash = _snapshot_state["content_hash"]
+            prev_mtime = float(_snapshot_state["local_mtime"])
+            next_sync_at = float(_snapshot_state["next_sync_at"])
 
-        data = LOCAL_OBRAS_FILE.read_bytes()
-        rows, media_files = parse_xlsx_obras(data, OBRAS_SHEET_NAME)
+        if not force and has_snapshot:
+            if RESOLVED_SHEETS_URL and SHEETS_CACHE_SECONDS > 0 and now < next_sync_at:
+                return True
+            if not RESOLVED_SHEETS_URL and ALLOW_SAMPLE_FALLBACK and LOCAL_OBRAS_FILE.is_file():
+                try:
+                    if LOCAL_OBRAS_FILE.stat().st_mtime == prev_mtime:
+                        return True
+                except OSError:
+                    pass
+
+        try:
+            raw_bytes, local_mtime = _download_source_bytes()
+            rows, media_files = parse_xlsx_obras(raw_bytes, OBRAS_SHEET_NAME)
+
+            if not rows and len(prev_rows) > 0 and not ALLOW_EMPTY_SNAPSHOT:
+                raise SnapshotValidationError(
+                    "A aba de produção retornou 0 obras válidas; mantendo snapshot anterior por segurança "
+                    "(defina ALLOW_EMPTY_SNAPSHOT=true para permitir zerar)."
+                )
+
+            new_hash = _compute_snapshot_hash(rows, media_files)
+            next_sync = time.monotonic() + SHEETS_CACHE_SECONDS
+
+            if new_hash == prev_hash and _snapshot_json_path().is_file():
+                with _cache_lock:
+                    _snapshot_state["next_sync_at"] = next_sync
+                    _snapshot_state["local_mtime"] = local_mtime
+                    _snapshot_state["last_sync_ok"] = True
+                    _snapshot_state["last_error"] = None
+                return True
+
+            updated_at = _utc_now_iso()
+            try:
+                _save_snapshot_to_disk(rows, media_files, updated_at, new_hash)
+            except OSError as disk_exc:
+                print(
+                    f"[Obras PU-UFCG] AVISO: não foi possível gravar snapshot em {SNAPSHOT_DIR}: {disk_exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            with _cache_lock:
+                _snapshot_state["rows"] = rows
+                _snapshot_state["media_files"] = media_files
+                _snapshot_state["updated_at"] = updated_at
+                _snapshot_state["content_hash"] = new_hash
+                _snapshot_state["next_sync_at"] = next_sync
+                _snapshot_state["local_mtime"] = local_mtime
+                _snapshot_state["last_sync_ok"] = True
+                _snapshot_state["last_error"] = None
+
+            print(
+                f"[Obras PU-UFCG] Snapshot atualizado: {len(rows)} obra(s), "
+                f"{len(media_files)} imagem(ns) embutida(s) (salvo em {SNAPSHOT_DIR}).",
+                flush=True,
+            )
+            return True
+        except Exception as exc:
+            backoff = min(max(SHEETS_CACHE_SECONDS, 15), 30)
+            with _cache_lock:
+                _snapshot_state["last_sync_ok"] = False
+                _snapshot_state["last_error"] = str(exc)
+                _snapshot_state["next_sync_at"] = time.monotonic() + backoff
+                still_has_valid = _snapshot_state["rows"] is not None
+            if still_has_valid:
+                print(
+                    f"[Obras PU-UFCG] AVISO na sincronização ({exc}). Mantendo último snapshot válido.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[Obras PU-UFCG] ERRO na sincronização inicial ({exc}). Nenhum snapshot válido disponível.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            return False
+
+
+def _background_sync_loop() -> None:
+    """Atualiza o snapshot periodicamente em segundo plano para nunca travar requisições do mapa."""
+    interval = max(5, SHEETS_CACHE_SECONDS)
+    while not _stop_event.wait(interval):
+        sync_snapshot(force=False)
+
+
+def get_obras_snapshot() -> tuple[list[dict[str, object]], str | None]:
+    """Retorna as linhas públicas do snapshot validado (sempre sem expor a planilha original)."""
+    with _cache_lock:
+        rows = _snapshot_state["rows"]
+        updated_at = _snapshot_state["updated_at"]
+
+    if rows is None or SHEETS_CACHE_SECONDS == 0 or not RESOLVED_SHEETS_URL:
+        sync_snapshot(force=(rows is None or SHEETS_CACHE_SECONDS == 0))
         with _cache_lock:
-            _cache["rows"] = rows
-            _cache["media_files"] = media_files
-            _cache["local_mtime"] = st.st_mtime
-        return list(rows)
+            rows = _snapshot_state["rows"]
+            updated_at = _snapshot_state["updated_at"]
+
+    if rows is None:
+        raise RuntimeError("Nenhum snapshot válido disponível.")
+
+    return list(rows), str(updated_at) if updated_at else None
+
+
+def get_snapshot_media(fname: str) -> tuple[bytes, str] | None:
+    """Obtém uma imagem raster validada do snapshot (memória ou disco)."""
+    if not MEDIA_FILENAME_RE.fullmatch(fname):
+        return None
+    with _cache_lock:
+        entry = _snapshot_state["media_files"].get(fname)
+    if entry is not None:
+        return entry
+
+    media_path = _snapshot_media_dir() / fname
+    if media_path.is_file() and media_path.stat().st_size <= MAX_IMAGE_BYTES:
+        raw = media_path.read_bytes()
+        detected = _detect_raster_image(raw)
+        if detected is not None:
+            _ext, ctype = detected
+            with _cache_lock:
+                _snapshot_state["media_files"][fname] = (raw, ctype)
+            return raw, ctype
+    return None
 
 
 def normalize_public_static_path(raw_path: str) -> str | None:
@@ -996,11 +1212,18 @@ class MapServerHandler(SimpleHTTPRequestHandler):
 
         if raw_path == "/healthz":
             self._suppress_log = True
+            with _cache_lock:
+                snap_rows = _snapshot_state["rows"]
+                snap_updated = _snapshot_state["updated_at"]
+                last_sync_ok = bool(_snapshot_state["last_sync_ok"])
             self._send_json(
                 HTTPStatus.OK,
                 {
                     "status": "ok",
-                    "source": "google_sheets" if RESOLVED_SHEETS_URL else "local_file",
+                    "snapshotReady": snap_rows is not None,
+                    "rowCount": len(snap_rows) if isinstance(snap_rows, list) else 0,
+                    "updatedAt": snap_updated,
+                    "lastSyncOk": last_sync_ok,
                 },
                 head_only=head_only,
             )
@@ -1011,9 +1234,7 @@ class MapServerHandler(SimpleHTTPRequestHandler):
                 HTTPStatus.OK,
                 {
                     "obrasJsonUrl": "./api/obras.json",
-                    "sheetName": OBRAS_SHEET_NAME,
                     "source": _public_source_label(),
-                    "usingGoogleSheets": bool(RESOLVED_SHEETS_URL),
                     "isSample": not bool(RESOLVED_SHEETS_URL),
                 },
                 head_only=head_only,
@@ -1022,20 +1243,21 @@ class MapServerHandler(SimpleHTTPRequestHandler):
 
         if raw_path == "/api/obras.json":
             try:
-                rows = get_obras_data()
-            except FileNotFoundError as exc:
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)}, head_only=head_only)
-                return
-            except RuntimeError as exc:
-                self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)}, head_only=head_only)
+                rows, updated_at = get_obras_snapshot()
+            except RuntimeError:
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {"error": "Dados de obras temporariamente indisponíveis."},
+                    head_only=head_only,
+                )
                 return
 
             self._send_json(
                 HTTPStatus.OK,
                 {
-                    "sheet": OBRAS_SHEET_NAME,
                     "source": _public_source_label(),
                     "isSample": not bool(RESOLVED_SHEETS_URL),
+                    "updatedAt": updated_at,
                     "rows": rows,
                 },
                 head_only=head_only,
@@ -1044,19 +1266,19 @@ class MapServerHandler(SimpleHTTPRequestHandler):
 
         if raw_path.startswith("/api/obras-media/"):
             fname = raw_path[len("/api/obras-media/"):]
-            if not re.fullmatch(r"[0-9a-f]{16}\.(?:png|jpg|gif|webp)", fname):
+            if not MEDIA_FILENAME_RE.fullmatch(fname):
                 self.send_error(HTTPStatus.NOT_FOUND, "Not found")
                 return
-            with _cache_lock:
-                media_entry = _cache["media_files"].get(fname)
-                cache_is_cold = _cache["rows"] is None
-            if media_entry is None and cache_is_cold:
-                try:
-                    get_obras_data()
-                except Exception:
-                    pass
+            media_entry = get_snapshot_media(fname)
+            if media_entry is None:
                 with _cache_lock:
-                    media_entry = _cache["media_files"].get(fname)
+                    cache_is_cold = _snapshot_state["rows"] is None
+                if cache_is_cold:
+                    try:
+                        get_obras_snapshot()
+                    except Exception:
+                        pass
+                    media_entry = get_snapshot_media(fname)
             if media_entry is None:
                 self.send_error(HTTPStatus.NOT_FOUND, "Image not found")
                 return
@@ -1107,6 +1329,7 @@ def main() -> None:
         source_desc = "NENHUMA (GOOGLE_SHEETS_URL vazio e ALLOW_SAMPLE_FALLBACK=false)"
     print(f"[Obras PU-UFCG] Servidor iniciando em http://{HOST}:{PORT}", flush=True)
     print(f"[Obras PU-UFCG] Fonte das obras: {source_desc} (aba: {OBRAS_SHEET_NAME})", flush=True)
+    print(f"[Obras PU-UFCG] Diretório de snapshot: {SNAPSHOT_DIR}", flush=True)
     if not RESOLVED_SHEETS_URL and ALLOW_SAMPLE_FALLBACK:
         print(
             "[Obras PU-UFCG] AVISO: usando dados de demonstração. Em produção, defina GOOGLE_SHEETS_URL e ALLOW_SAMPLE_FALLBACK=false.",
@@ -1114,10 +1337,21 @@ def main() -> None:
             flush=True,
         )
 
+    # 1. Carrega último snapshot válido salvo em disco (somente se uma fonte estiver habilitada)
+    if RESOLVED_SHEETS_URL or ALLOW_SAMPLE_FALLBACK:
+        _load_snapshot_from_disk()
+        # 2. Tenta sincronizar na inicialização (mantém snapshot do disco se a fonte falhar)
+        sync_snapshot(force=True)
+        # 3. Inicia atualização periódica em segundo plano
+        if SHEETS_CACHE_SECONDS > 0:
+            sync_thread = threading.Thread(target=_background_sync_loop, name="obras-snapshot-sync", daemon=True)
+            sync_thread.start()
+
     server = ProductionHTTPServer((HOST, PORT), MapServerHandler)
 
     def _request_shutdown(signum: int, _frame) -> None:
         print(f"[Obras PU-UFCG] Sinal {signum} recebido, encerrando servidor...", flush=True)
+        _stop_event.set()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _request_shutdown)
@@ -1126,6 +1360,7 @@ def main() -> None:
     try:
         server.serve_forever()
     finally:
+        _stop_event.set()
         server.server_close()
         print("[Obras PU-UFCG] Servidor encerrado.", flush=True)
 

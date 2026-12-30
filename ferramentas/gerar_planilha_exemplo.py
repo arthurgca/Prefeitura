@@ -123,46 +123,20 @@ def foto_exemplo(path, obra_id, servico, idx, total, status):
     img.save(path, quality=85)
 
 
-def main():
-    os.makedirs(FOTOS, exist_ok=True)
-    wb = Workbook()
-    arial = Font(name="Arial", size=10)
-    bold_white = Font(name="Arial", size=10, bold=True, color="FFFFFF")
-    head_fill = PatternFill("solid", fgColor="1F3A5F")
-    input_fill = PatternFill("solid", fgColor="FFF9DB")
-    formula_font = Font(name="Arial", size=10, color="000000")
-    thin = Side(style="thin", color="D0D7DE")
-    border = Border(left=thin, right=thin, top=thin, bottom=thin)
-
-    # ---------- Aba Blocos (referência oficial) ----------
-    wsB = wb.create_sheet("Blocos")
-    wsB.append(["Ref", "Setor", "Nº no mapa", "Nome oficial"])
-    for sec, names in LEG.items():
-        for i, n in enumerate(names, start=1):
-            wsB.append([f"{sec}{i:02d}", sec, i, n])
-    for c in wsB[1]:
-        c.font = bold_white; c.fill = head_fill
-    for row in wsB.iter_rows(min_row=2):
-        for c in row:
-            c.font = arial
-    for col, w in zip("ABCD", (8, 7, 11, 70)):
-        wsB.column_dimensions[col].width = w
-    wsB.freeze_panes = "A2"
-    last_bloco = wsB.max_row
-
-    # ---------- Aba Obras ----------
-    ws = wb.active
-    ws.title = "Obras"
+def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, arial, bold_white, formula_font, border, tab_color):
+    """Configura uma aba com estrutura padrão de obras (usada em 'Obras' e 'Rascunho')."""
+    ws.sheet_properties.tabColor = tab_color
     ws.append([h for h, _, _ in HEADERS])
     for j, (h, w, note) in enumerate(HEADERS, start=1):
         c = ws.cell(row=1, column=j)
-        c.font = bold_white; c.fill = head_fill
+        c.font = bold_white
+        c.fill = head_fill
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         c.comment = Comment(note, "Prefeitura Universitária")
         ws.column_dimensions[get_column_letter(j)].width = w
     ws.row_dimensions[1].height = 32
 
-    for k, r in enumerate(ROWS, start=1):
+    for k, r in enumerate(rows_data, start=1):
         (sec, num, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato, valor, desc, nfotos, atual, obs) = r
         obra_id = f"EX-{k:03d}"
         fotos = []
@@ -178,7 +152,8 @@ def main():
             f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO")')
 
     n_last = ws.max_row
-    for row in ws.iter_rows(min_row=2, max_row=n_last + 200, max_col=len(HEADERS)):
+    end = n_last + 200
+    for row in ws.iter_rows(min_row=2, max_row=end, max_col=len(HEADERS)):
         for c in row:
             c.font = arial
             c.border = border
@@ -187,18 +162,17 @@ def main():
                 c.fill = input_fill
             else:
                 c.font = formula_font
-    for r in range(2, n_last + 201):
+    for r in range(2, end + 1):
         ws.cell(row=r, column=8).number_format = "0%"
         for col in (9, 10, 11, 18):
             ws.cell(row=r, column=col).number_format = "DD/MM/YYYY"
         ws.cell(row=r, column=15).number_format = '"R$" #,##0.00'
     # Linhas futuras já com a fórmula do nome do bloco
-    for r in range(n_last + 1, n_last + 201):
+    for r in range(n_last + 1, end + 1):
         ws.cell(row=r, column=4).value = (
             f'=IF(B{r}="","",IFERROR(INDEX(Blocos!$D$2:$D${last_bloco},MATCH(B{r}&TEXT(C{r},"00"),'
             f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO"))')
 
-    end = n_last + 200
     dv_setor = DataValidation(type="list", formula1='"A,B,C,E"', allow_blank=True)
     dv_status = DataValidation(type="list", formula1='"' + ",".join(STATUS) + '"', allow_blank=True)
     dv_tipo = DataValidation(type="list", formula1='"' + ",".join(TIPOS) + '"', allow_blank=True)
@@ -208,17 +182,75 @@ def main():
         ws.add_data_validation(dv)
         dv.add(f"{col}2:{col}{end}")
     ws.freeze_panes = "B2"
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(HEADERS))}{n_last}"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(HEADERS))}{max(n_last, 2)}"
+
+
+def main():
+    os.makedirs(FOTOS, exist_ok=True)
+    wb = Workbook()
+    arial = Font(name="Arial", size=10)
+    bold_white = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    head_fill = PatternFill("solid", fgColor="1F3A5F")
+    draft_head_fill = PatternFill("solid", fgColor="475569")
+    input_fill = PatternFill("solid", fgColor="FFF9DB")
+    formula_font = Font(name="Arial", size=10, color="000000")
+    thin = Side(style="thin", color="D0D7DE")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    # ---------- Aba Blocos (referência oficial) ----------
+    wsB = wb.create_sheet("Blocos")
+    wsB.sheet_properties.tabColor = "64748B"
+    wsB.append(["Ref", "Setor", "Nº no mapa", "Nome oficial"])
+    for sec, names in LEG.items():
+        for i, n in enumerate(names, start=1):
+            wsB.append([f"{sec}{i:02d}", sec, i, n])
+    for c in wsB[1]:
+        c.font = bold_white; c.fill = head_fill
+    for row in wsB.iter_rows(min_row=2):
+        for c in row:
+            c.font = arial
+    for col, w in zip("ABCD", (8, 7, 11, 70)):
+        wsB.column_dimensions[col].width = w
+    wsB.freeze_panes = "A2"
+    last_bloco = wsB.max_row
+
+    # ---------- Aba Obras (produção — lida pelo mapa) ----------
+    ws = wb.active
+    ws.title = "Obras"
+    _configurar_aba_obras(
+        ws, last_bloco, ROWS,
+        head_fill=head_fill, input_fill=input_fill, arial=arial,
+        bold_white=bold_white, formula_font=formula_font, border=border,
+        tab_color="16A34A",
+    )
+
+    # ---------- Aba Rascunho (área de edição — ignorada pelo mapa) ----------
+    wsR = wb.create_sheet("Rascunho", 1)
+    _configurar_aba_obras(
+        wsR, last_bloco, [],
+        head_fill=draft_head_fill, input_fill=input_fill, arial=arial,
+        bold_white=bold_white, formula_font=formula_font, border=border,
+        tab_color="F59E0B",
+    )
 
     # ---------- Aba Instruções ----------
-    wsI = wb.create_sheet("Instruções", 1)
+    wsI = wb.create_sheet("Instruções", 2)
+    wsI.sheet_properties.tabColor = "1F3A5F"
     lines = [
         ("Planilha de obras — Mapa 3D UFCG (Campus Sede)", True),
         ("", False),
         ("ATENÇÃO: as linhas com ID começando em EX- são FICTÍCIAS, apenas para demonstrar o formato.", True),
         ("Apague-as ao começar a usar a planilha com dados reais.", False),
         ("", False),
-        ("Como preencher (aba Obras, uma linha por obra):", True),
+        ("Fluxo recomendado (Rascunho -> Obras):", True),
+        ("• Aba 'Rascunho': use para cadastrar novas obras, preencher aos poucos e revisar informações.", False),
+        ("  O mapa 3D NUNCA lê a aba 'Rascunho', nem as abas 'Instruções' e 'Blocos'.", False),
+        ("• Aba 'Obras': é a única aba lida pelo servidor para gerar o snapshot publicado no mapa 3D.", False),
+        ("  Quando uma obra em 'Rascunho' estiver revisada e pronta, copie/mova a linha para a aba 'Obras'.", False),
+        ("• Dica no Google Sheets: proteja a aba 'Obras' (Dados -> Proteger páginas e intervalos) para que apenas", False),
+        ("  responsáveis aprovados publiquem, mantendo a aba 'Rascunho' liberada para toda a equipe.", False),
+        ("", False),
+        ("Como preencher (uma linha por obra):", True),
         ("• Células em amarelo-claro são para preencher. A coluna 'Bloco (nome oficial)' é automática.", False),
         ("• Setor + Nº no mapa identificam o bloco, exatamente como no mapa oficial da UFCG (ex.: A + 1 = AA - REITORIA).", False),
         ("  Consulte a aba Blocos. Se aparecer 'BLOCO NÃO ENCONTRADO', confira o setor e o número.", False),
@@ -228,10 +260,12 @@ def main():
         ("  e o cartão do bloco lista todas as obras.", False),
         ("• Status: Planejada, Em andamento, Paralisada ou Concluída. A cor do bloco no mapa segue o status.", False),
         ("• % concluído: de 0% a 100%.", False),
-        ("• Fotos: caminhos (ex.: dados/fotos/OBRA-1.jpg) ou links públicos, separados por ponto e vírgula.", False),
-        ("• Não renomeie a aba 'Obras' nem os cabeçalhos da linha 1: o mapa lê por esses nomes.", False),
+        ("• Fotos: insira imagens direto na célula (Inserir -> Imagem -> Inserir imagem na célula) ou cole links públicos", False),
+        ("  separados por ponto e vírgula (;). Ao copiar uma linha de 'Rascunho' para 'Obras', as fotos na célula vão juntas.", False),
+        ("• Não renomeie a aba 'Obras' nem os cabeçalhos da linha 1: o servidor valida ambos antes de atualizar o snapshot.", False),
         ("", False),
-        ("O mapa lê este arquivo em dados/obras.xlsx ao abrir (recarregue a página após salvar).", False),
+        ("O servidor sincroniza automaticamente a aba 'Obras' em um snapshot validado no disco; se houver erro", False),
+        ("temporário na planilha ou na rede, o mapa continua exibindo o último snapshot válido.", False),
     ]
     for i, (t, b) in enumerate(lines, start=1):
         c = wsI.cell(row=i, column=1, value=t)
@@ -239,7 +273,7 @@ def main():
     wsI.column_dimensions["A"].width = 120
 
     wb.save(OUT)
-    print("salvo:", OUT, "| obras de exemplo:", len(ROWS), "| blocos na referência:", last_bloco - 1)
+    print("salvo:", OUT, "| abas:", wb.sheetnames, "| obras de exemplo:", len(ROWS), "| blocos na referência:", last_bloco - 1)
 
 
 if __name__ == "__main__":

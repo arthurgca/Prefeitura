@@ -7,6 +7,7 @@ __pycache__
 *.pyc
 README.md
 ferramentas
+dados/snapshot
 mapas/oficiais/*.pdf
 mapas/osm/*_osm.json
 mapas/osm/ufcg_ccbs.geojson
