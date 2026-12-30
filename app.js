@@ -723,6 +723,7 @@ function pickAreaMaterial(props) {
   }
   if (props.natural === 'wood') return { mat: matWood, y: 0.04, tile: 4 };
   if (props.natural === 'scrub') return { mat: matScrub, y: 0.04, tile: 6 };
+  if (props.natural === 'bare_ground') return { mat: matPitchDirt, y: 0.06 };
   if (props.leisure || props.landuse === 'grass' || props.landuse === 'meadow') return { mat: matGrass, y: 0.04, tile: 4 };
   return null;
 }
@@ -1905,12 +1906,12 @@ async function loadCampus(campusKey) {
       const props = feature.properties || {};
       const geom = feature.geometry;
       if (!geom) continue;
+      if (info.removidos.has(feature.id)) continue; // não entra no mapa (arquivo de ajustes)
 
       // 1. Prédios (ExtrudeGeometry com fachadas reais da UFCG)
       if (props.building && geom.type === 'Polygon') {
         const ring = geom.coordinates[0];
         if (!ring || ring.length < 4) continue;
-        if (info.removidos.has(feature.id)) continue; // não existe no campus (arquivo de ajustes)
 
         const bc = ringCenter(ring.map(toXZ));
         if (!inCampus(bc.x, bc.z)) continue; // prédios fora da UFCG não entram
@@ -1981,9 +1982,10 @@ async function loadCampus(campusKey) {
         const isLimit = cfg.limites.includes(feature.id);
         if (props.amenity === 'university' && !isLimit) continue;
         const ac = ringCenter(xzRing);
-        if (!isLimit && !nearCampus(ac.x, ac.z, AREA_CONTEXT)) continue;
+        // O que está no arquivo de ajustes foi escolhido à mão: entra mesmo fora da faixa de contexto
+        if (!isLimit && !info.extras.includes(feature) && !nearCampus(ac.x, ac.z, AREA_CONTEXT)) continue;
         if (props.natural === 'water' || props.water || props.amenity === 'parking' || props.leisure === 'pitch' ||
-            props.leisure === 'track' || props.sport || props['area:highway']) veg.blockRings.push(xzRing);
+            props.leisure === 'track' || props.sport || props['area:highway'] || props.natural === 'bare_ground') veg.blockRings.push(xzRing);
         else if (props.natural === 'wood') veg.woodRings.push(xzRing);
         else if (props.natural === 'scrub') veg.scrubRings.push(xzRing);
         else if (['park', 'garden'].includes(props.leisure) || props.landuse === 'grass') veg.parkRings.push(xzRing);
