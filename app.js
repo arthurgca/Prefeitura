@@ -249,7 +249,6 @@ const MANUAL_ADJUSTMENTS_URL = './mapas/oficiais/ajustes_manuais.json';
 let officialNames = {};
 let removedBuildings = new Set();
 let heightOverrides = {};
-let manualNamedIds = new Set();
 let extraFeatures = []; // pisos e caminhos que não estão no OSM (GeoJSON em lon/lat do Campus Sede)
 
 async function loadOfficialNames() {
@@ -267,7 +266,6 @@ async function loadOfficialNames() {
     const adj = await res.json();
     removedBuildings = new Set(Object.keys(adj.remover || {}));
     heightOverrides = adj.alturas || {};
-    manualNamedIds = new Set(Object.keys(adj.nomes || {}));
     extraFeatures = Array.isArray(adj.extras) ? adj.extras : [];
     Object.assign(officialNames, adj.nomes || {});
   } catch (err) {
@@ -1810,8 +1808,6 @@ async function loadCampus(campusKey) {
     const geojson = await res.json();
     if (campusKey === 'sede' && extraFeatures.length) geojson.features.push(...extraFeatures);
 
-    let buildingCount = 0;
-    let roadCount = 0;
     const toXZ = ([lon, lat]) => {
       const [x, z] = project(lon, lat, cfg.center);
       return { x, z };
@@ -1925,7 +1921,6 @@ async function loadCampus(campusKey) {
           texturedMat,
           baseMat,
           official,
-          manualName: manualNamedIds.has(feature.id),
           name: official ? officialDisplayName(official) : 'Edificação sem identificação no mapa oficial'
         };
 
@@ -1937,7 +1932,6 @@ async function loadCampus(campusKey) {
         veg.buildingRings.push(bRing);
         for (let k = 0; k < bRing.length - 1; k++) veg.buildingGrid.add(bRing[k], bRing[k + 1], 0);
 
-        buildingCount++;
         continue;
       }
 
@@ -2025,7 +2019,6 @@ async function loadCampus(campusKey) {
         // Ruas residenciais do entorno (paralelepípedo sem meio-fio amarelo)
         addRoadRibbon(pts, width, 0.14, matCobbleRoad, COBBLE_TILE, false, false, true, null, roadBatches);
       }
-      roadCount++;
     }
     finishRoadBatches(roadBatches);
 
@@ -2034,8 +2027,7 @@ async function loadCampus(campusKey) {
     addEntranceGateSede();
     addCampusFence(geojson, cfg.center);
 
-    document.getElementById('stats').textContent =
-      `${cfg.label} · ${buildingCount} prédios · ${roadCount} vias`;
+    document.getElementById('stats').textContent = cfg.label;
     if (campusRingXZ) fitViewToCampus(campusRingXZ);
     setOverviewCamera();
     renderer.shadowMap.needsUpdate = true;
@@ -2431,7 +2423,7 @@ function selectBuilding(mesh) {
     return;
   }
   paintBuilding(mesh, matSelected);
-  const { name, props, height } = mesh.userData;
+  const { name, props } = mesh.userData;
   infoTitle.textContent = name;
 
   const lines = [];
@@ -2440,16 +2432,10 @@ function selectBuilding(mesh) {
     const refs = official.filter((e) => e.setor).map((e) => `${SECTOR_LABEL[e.setor] || e.setor} · nº ${String(e.numero).padStart(2, '0')}`);
     if (refs.length) lines.push(`Mapa oficial: ${[...new Set(refs)].join(', ')}`);
   }
-  if (props.building && props.building !== 'yes') lines.push(`Tipo: ${props.building}`);
   if (props['building:levels']) lines.push(`Pavimentos: ${props['building:levels']}`);
-  lines.push(`Altura 3D: ~${height.toFixed(1)} m`);
-  if (props.amenity) lines.push(`Uso: ${props.amenity}`);
   if (props['addr:street']) lines.push(`Endereço: ${props['addr:street']}`);
   const credits = mesh.userData.facadeCredits || [];
   if (credits.length) lines.push(`Fachada: foto de ${credits.join(', ')} — Wikimedia Commons`);
-  else if (mesh.userData.facadeType === 'neutro') lines.push('Fachada: genérica (sem foto verificada)');
-  if (official && !mesh.userData.manualName) lines.push('Fonte do nome: mapa oficial da UFCG (Prefeitura Universitária)');
-  else if (official) lines.push('Fonte do nome: Prefeitura Universitária (ajuste manual)');
   infoMeta.textContent = lines.join('\n');
   renderObrasInCard(mesh);
   // "‹ Obras" só quando o bloco foi aberto pela lista de obras (mobile); seleções pelo mapa ou
@@ -3005,12 +2991,13 @@ function renderObrasPanel() {
   renderObrasList();
 
   const avisos = [];
-  if (obrasLoadError) avisos.push(dsMessage('danger', `Não foi possível carregar os dados (${obrasLoadError.message}).`));
+  if (obrasLoadError) avisos.push(dsMessage('danger', 'Não foi possível carregar os dados das obras. Tente novamente em instantes.'));
+  // Erro de preenchimento da planilha: interessa à equipe, não ao público
   if (obrasNaoLocalizadas.length) {
-    avisos.push(dsMessage('warning', `${obrasNaoLocalizadas.length} obra(s) com setor/nº que não existe no mapa oficial: ${obrasNaoLocalizadas.map((o) => o.id || o.servico).join(', ')}.`));
+    console.warn('Obras com setor/nº que não existe no mapa oficial:', obrasNaoLocalizadas.map((o) => o.id || o.servico).join(', '));
   }
   document.getElementById('obras-avisos').replaceChildren(...avisos);
-  document.getElementById('obras-source').textContent = `Fonte: ${obrasSourceLabel}`;
+  document.getElementById('obras-source').textContent = obrasLoadError ? '' : `Fonte: ${obrasSourceLabel}`;
   document.getElementById('btn-obras-label').textContent = obras.length ? `Ver obras (${obras.length})` : 'Ver obras';
 }
 
