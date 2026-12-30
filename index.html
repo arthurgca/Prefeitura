@@ -21,12 +21,12 @@
   <script type="module" src="vendor/govbr-ds-webcomponents-2.8.0/webcomponents.esm.js"></script>
 </head>
 <body>
-  <br-skip-link>
+  <br-skip-link class="hidden">
     <br-skip-link-item target="#busca" key-number="1">Ir para a busca</br-skip-link-item>
     <br-skip-link-item target="#obras-panel" key-number="2">Ir para a lista de obras</br-skip-link-item>
   </br-skip-link>
 
-  <div id="canvas-container"></div>
+  <div id="canvas-container" class="hidden"></div>
 
   <br-header id="cabecalho" subcaption="Prefeitura Universitária - UFCG" density="small" compact layout-width="full">
     <!-- Sem menu lateral: ocupa o slot para o br-header não criar o botão "Abrir menu" padrão -->
@@ -36,11 +36,25 @@
 
   <div id="search-backdrop" class="search-backdrop hidden" aria-hidden="true"></div>
 
-  <main id="mapa">
+  <!-- Tela inicial: um cartão por campus (montados no app.js a partir de CAMPUSES) -->
+  <main id="inicio">
+    <div class="inicio-conteudo">
+      <h2 id="inicio-titulo" tabindex="-1">Escolha um campus</h2>
+      <p>Veja no mapa 3D as obras da Universidade Federal de Campina Grande.</p>
+      <div id="inicio-avisos" class="inicio-avisos"></div>
+      <ul id="inicio-campi" class="inicio-campi" role="list"></ul>
+    </div>
+  </main>
+
+  <main id="mapa" class="hidden">
     <div class="left-column">
       <section id="busca" class="hud-panel top-left" tabindex="-1" aria-label="Busca no mapa">
+        <div class="campus-atual">
+          <h2 id="campus-nome"></h2>
+          <br-button id="btn-campi" type="button" emphasis="tertiary" density="small">Trocar campus</br-button>
+        </div>
         <div class="search-box">
-          <br-input id="search-input" type="search" label="Buscar bloco" placeholder="Ex.: AA, Biblioteca, BC" autocomplete="off" clearable>
+          <br-input id="search-input" type="search" label="Buscar bloco" placeholder="Ex.: Biblioteca" autocomplete="off" clearable>
             <br-icon slot="icon" icon-name="fa-solid:search"></br-icon>
           </br-input>
           <div id="search-results" class="search-results hidden"></div>

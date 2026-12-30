@@ -92,6 +92,69 @@ h4 {
   z-index: 20;
 }
 
+/* ---------- Tela inicial ---------- */
+#inicio {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.inicio-conteudo {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--spacing-scale-3x) var(--spacing-scale-2x) calc(var(--spacing-scale-5x) + env(safe-area-inset-bottom));
+}
+
+#inicio-titulo {
+  font-size: var(--font-size-scale-up-03);
+  margin-bottom: var(--spacing-scale-base);
+}
+
+.inicio-avisos:not(:empty) {
+  margin-top: var(--spacing-scale-2x);
+}
+
+.inicio-campi,
+.campus-obras ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.inicio-campi {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--spacing-scale-3x);
+  margin-top: var(--spacing-scale-3x);
+}
+
+.campus-card {
+  --br-card-margin-bottom: 0;
+}
+
+.campus-corpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-scale-2x);
+}
+
+.campus-obras-total {
+  font-weight: var(--font-weight-semi-bold);
+}
+
+.campus-obras ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-scale-half) var(--spacing-scale-2x);
+  margin-top: var(--spacing-scale-half);
+}
+
+.campus-obras li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-scale-half);
+}
+
 /* Área útil abaixo do cabeçalho: não captura o ponteiro, para o mapa continuar navegável */
 #mapa {
   flex: 1;
@@ -120,6 +183,18 @@ h4 {
 }
 
 /* ---------- Busca ---------- */
+.campus-atual {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-scale-base);
+}
+
+.campus-atual br-button {
+  --br-button-padding-x: var(--spacing-scale-base);
+  flex: none;
+}
+
 .search-backdrop {
   position: fixed;
   inset: 0;
@@ -414,17 +489,20 @@ body.search-open .mobile-dock-pill {
   text-align: right;
 }
 
-.obra-dados {
+.obra-dados,
+.campus-dados {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--spacing-scale-half) var(--spacing-scale-baseh);
 }
 
-.obra-dados dt {
+.obra-dados dt,
+.campus-dados dt {
   font-weight: var(--font-weight-semi-bold);
 }
 
-.obra-dados dd {
+.obra-dados dd,
+.campus-dados dd {
   overflow-wrap: anywhere;
 }
 

@@ -73,6 +73,7 @@ MAX_ZIP_ENTRIES = 600
 # Apenas colunas públicas permitidas são enviadas ao navegador (evita vazar colunas/abas internas)
 PUBLIC_COLUMNS = (
     "ID",
+    "Campus",
     "Setor",
     "Nº no mapa",
     "Serviço",
@@ -93,6 +94,7 @@ PUBLIC_COLUMNS = (
 )
 PUBLIC_COLUMNS_LOOKUP = {col.strip().lower(): col for col in PUBLIC_COLUMNS}
 REQUIRED_COLUMNS = (
+    "Campus",
     "Setor",
     "Nº no mapa",
     "Serviço",

@@ -2,3 +2,8 @@
 __pycache__/
 *.pyc
 dados/snapshot/
+
+# Instruções locais para agentes de IA
+AGENTS.md
+CLAUDE.md
+.claude/

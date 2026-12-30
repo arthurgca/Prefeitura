@@ -1,12 +1,13 @@
 # Obras — Prefeitura Universitária (UFCG)
 
-Mapa 3D interativo do **Campus Campina Grande (Sede)** da Universidade Federal de Campina Grande (**UFCG**), desenvolvido em JavaScript + Three.js, para acompanhamento visual de obras e intervenções nos blocos da instituição a partir de uma planilha no **Google Sheets** (ou arquivo local `.xlsx`).
+Mapa 3D interativo dos campi da Universidade Federal de Campina Grande (**UFCG**), hoje com o **Campus Sede** e o **CCBS**, desenvolvido em JavaScript + Three.js, para acompanhamento visual de obras e intervenções nos blocos da instituição a partir de uma planilha no **Google Sheets** (ou arquivo local `.xlsx`).
 
 ---
 
 ## Funcionalidades
 
-- **Mapa 3D do Campus Sede**: edificações, ruas, calçadas e áreas do OpenStreetMap integrados à nomenclatura oficial de setores e blocos da Prefeitura Universitária da UFCG.
+- **Tela inicial com os campi**: um cartão por campus, com endereço, número de blocos e resumo das obras. Cada campus tem o próprio link (`/?campus=sede`, `/?campus=ccbs`).
+- **Mapa 3D de cada campus**: edificações, ruas, calçadas e áreas do OpenStreetMap integrados à nomenclatura oficial de setores e blocos da Prefeitura Universitária da UFCG.
 - **Acompanhamento de obras por status**: destaque visual nos blocos e etiquetas flutuantes por prioridade (`Paralisada`, `Em andamento`, `Planejada`, `Concluída`), com filtro por status e percentual de execução.
 - **Fotos direto na planilha**: suporte nativo a imagens inseridas diretamente nas células (ou sobre as células) do Google Sheets / Excel, exibidas nos detalhes do bloco e em galeria *lightbox* com suporte a *swipe*.
 - **Padrão Digital de Governo (GovBR-DS)**: interface feita com os web components oficiais `br-*` (2.8.0), os tokens do `@govbr-ds/core` (3.7.0) e a fonte Rawline, servidos de `vendor/`, sem CDN nem etapa de build. Para atualizar, copie `dist/webcomponents/*.js` e `dist/core-tokens.min.css` dos pacotes npm para uma pasta com a nova versão e ajuste os caminhos no `index.html`.
@@ -84,7 +85,8 @@ Mantenha a aba **`Obras`** (ou ajuste `OBRAS_SHEET_NAME`) com os cabeçalhos aba
 | Coluna | Descrição |
 |---|---|
 | `ID` | Identificador único da obra (ex.: `OB-001`) |
-| `Setor` | Setor no mapa oficial (`A`, `B`, `C` ou `E`) |
+| `Campus` | `Sede` ou `CCBS`. Obrigatória: linha sem campus válido não aparece no site |
+| `Setor` | Setor no mapa oficial (`A`, `B`, `C` ou `E` na Sede; `D` no CCBS) |
 | `Nº no mapa` | Número do bloco no mapa oficial (ex.: `1` para `A01 - Reitoria`) |
 | `Serviço` | Título curto da obra/intervenção |
 | `Tipo` | Categoria (Pintura, Reforma, Cobertura, Elétrica, etc.) |
@@ -127,6 +129,18 @@ python ferramentas/gerar_planilha_exemplo.py
 
 ---
 
+## Como adicionar um campus
+
+1. **Mapa:** salve o GeoJSON do OpenStreetMap da área em `mapas/osm/ufcg_<campus>.geojson`.
+2. **Nomes:** crie `mapas/oficiais/nomes_<campus>.json`, ligando o `id` de cada prédio do OSM ao setor, número e nome do [mapa oficial](https://prefeitura.ufcg.edu.br/index.php/mapas).
+3. **Ajustes:** crie `mapas/oficiais/ajustes_<campus>.json` com prédios a remover, alturas e o que falta no OSM (prédios, terrenos, caminhos).
+4. **Cadastro:** acrescente a entrada em `CAMPUSES`, no início do `app.js`. O campo `planilha` é o valor usado na coluna `Campus`. Se o campus tiver um setor novo, inclua-o em `SECTOR_LABEL`.
+5. **Planilha:** inclua os blocos em `BLOCOS`, em `ferramentas/gerar_planilha_exemplo.py`, e gere a planilha de novo.
+
+> No CCBS, o OSM desenha os blocos D07, D09, D10, D11, D12 e D14 como um prédio só. A divisão em `ajustes_ccbs.json` segue o mapa oficial e é aproximada.
+
+---
+
 ## Estrutura do projeto
 
 ```text
@@ -143,8 +157,8 @@ python ferramentas/gerar_planilha_exemplo.py
 │   ├── obras.xlsx         # Planilha de exemplo (fallback local)
 │   └── fotos/             # Fotos locais de exemplo
 ├── mapas/
-│   ├── oficiais/          # PDFs oficiais da PU-UFCG e nomes_oficiais.json
-│   ├── osm/               # GeoJSON do Campus Campina Grande (OpenStreetMap)
+│   ├── oficiais/          # PDFs oficiais da PU-UFCG, nomes e ajustes dos blocos por campus
+│   ├── osm/               # GeoJSON de cada campus (OpenStreetMap)
 │   └── texturas/          # Texturas PBR (ambientCG) e fachadas
 └── ferramentas/           # Scripts auxiliares de preparação de mapas/fachadas
 ```

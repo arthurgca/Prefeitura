@@ -1,0 +1,20 @@
+{
+ "fonte": "Mapa oficial do CCBS (mapas/oficiais/Campina_Grande_CCBS_Horizontal.pdf, Prefeitura Universitária), associado aos contornos do OSM por comparação de forma e posição.",
+ "predios": {
+  "way/666372200": [{"setor": "D", "numero": 1, "nome": "DA - CENTRAL DE AULAS I"}],
+  "way/666372198": [{"setor": "D", "numero": 2, "nome": "DB - CENTRAL DE AULAS II"}],
+  "way/666372199": [{"setor": "D", "numero": 3, "nome": "DC - CENTRAL DE LABORATÓRIOS"}],
+  "way/666372202": [{"setor": "D", "numero": 4, "nome": "DD - CENTRO DE VIVÊNCIA"}],
+  "way/666372201": [{"setor": "D", "numero": 5, "nome": "DE - AMBIENTE DE PROFESSOR / AUDITÓRIO"}],
+  "way/666372192": [{"setor": "D", "numero": 6, "nome": "DF - BIBLIOTECA"}],
+  "extra/ccbs-d07": [{"setor": "D", "numero": 7, "nome": "DG - MEDICINA"}],
+  "way/666372196": [{"setor": "D", "numero": 8, "nome": "DP - CLÍNICAS INTEGRADAS"}],
+  "extra/ccbs-d09": [{"setor": "D", "numero": 9, "nome": "DH - CANTINA"}],
+  "extra/ccbs-d10": [{"setor": "D", "numero": 10, "nome": "DI - CENTRAL DE LABORATÓRIO"}],
+  "extra/ccbs-d11": [{"setor": "D", "numero": 11, "nome": "DJ - MICROSCOPIA"}],
+  "extra/ccbs-d12": [{"setor": "D", "numero": 12, "nome": "DL - NÚCLEO DE APOIO AO ENSINO"}],
+  "way/666372197": [{"setor": "D", "numero": 13, "nome": "DN - CENTRO ACADÊMICO DE MEDICINA"}],
+  "extra/ccbs-d14": [{"setor": "D", "numero": 14, "nome": "DM - LABORATÓRIO DE APOIO"}],
+  "way/666372195": [{"setor": "D", "numero": 15, "nome": "DO - SALAS DE AULA"}]
+ }
+}

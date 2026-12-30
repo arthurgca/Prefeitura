@@ -3,11 +3,36 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// Para adicionar um campus: uma entrada aqui e os arquivos de mapa, nomes e ajustes (ver README).
+// A chave aparece no link (?campus=ccbs); `planilha` é o valor da coluna "Campus" da planilha.
 const CAMPUSES = {
   sede: {
-    label: 'Campus Sede (Bodocongó)',
+    planilha: 'Sede',
+    nome: 'Campus Sede',
+    descricao: 'Campus principal da UFCG, no bairro de Bodocongó.',
+    cidade: 'Campina Grande - PB',
+    endereco: 'Rua Aprígio Veloso, 882',
+    blocos: 119, // blocos numerados no mapa oficial
     file: './mapas/osm/ufcg_sede.geojson',
-    center: { lon: -35.9092, lat: -7.2142 }
+    nomes: './mapas/oficiais/nomes_oficiais.json',
+    ajustes: './mapas/oficiais/ajustes_manuais.json',
+    center: { lon: -35.9092, lat: -7.2142 },
+    limites: ['way/138277880'], // terrenos do campus (polígonos amenity=university)
+    portaria: { x: -58.1, z: 320.0 } // pórtico 3D da entrada principal (addEntranceGate)
+  },
+  ccbs: {
+    planilha: 'CCBS',
+    nome: 'CCBS',
+    descricao: 'Centro de Ciências Biológicas e da Saúde.',
+    cidade: 'Campina Grande - PB',
+    endereco: 'Avenida Juvência Arruda, 795',
+    blocos: 15,
+    file: './mapas/osm/ufcg_ccbs.geojson',
+    nomes: './mapas/oficiais/nomes_ccbs.json',
+    ajustes: './mapas/oficiais/ajustes_ccbs.json',
+    center: { lon: -35.9189, lat: -7.2114 },
+    limites: ['way/666353648', 'extra/ccbs-terreno-norte'], // um terreno de cada lado da avenida
+    portaria: null
   }
 };
 
@@ -200,10 +225,12 @@ let campusGroup = new THREE.Group();
 scene.add(campusGroup);
 
 let buildingMeshes = [];
-let currentCampusKey = 'sede';
+let currentCampusKey = null;
+let loadSequence = 0; // descarta o carregamento de um campus se outro foi aberto no meio
 let hoveredMesh = null;
 let selectedMesh = null;
 let cameraTargetAnim = null;
+let mapVisible = false; // false na tela inicial: nada é desenhado nem responde ao teclado
 let texturesEnabled = true;
 const textureLoader = new THREE.TextureLoader();
 
@@ -240,37 +267,30 @@ function createRoofTexture(baseColor) {
 const roofLightMat = new THREE.MeshStandardMaterial({ map: createRoofTexture('#cbd5e1'), roughness: 0.85 });
 
 // --- Nomes oficiais dos prédios ---
-// Vêm do mapa oficial da UFCG (mapas/oficiais/Campina_Grande_Horizontal.pdf, Prefeitura Universitária),
-// associados aos contornos do OSM por ferramentas/mapa_oficial/. Os nomes do OSM não são exibidos.
-const OFFICIAL_NAMES_URL = './mapas/oficiais/nomes_oficiais.json';
-const SECTOR_LABEL = { A: 'Setor A', B: 'Setor B', C: 'Setor C', E: 'Setor Esportivo' };
-// Ajustes conferidos pela PU (prédios inexistentes, nomes e alturas); têm prioridade sobre os nomes oficiais
-const MANUAL_ADJUSTMENTS_URL = './mapas/oficiais/ajustes_manuais.json';
-let officialNames = {};
-let removedBuildings = new Set();
-let heightOverrides = {};
-let extraFeatures = []; // pisos e caminhos que não estão no OSM (GeoJSON em lon/lat do Campus Sede)
-
-async function loadOfficialNames() {
-  try {
-    const res = await fetch(OFFICIAL_NAMES_URL);
+// Vêm dos mapas oficiais da UFCG (mapas/oficiais/*.pdf, Prefeitura Universitária), associados aos
+// contornos do OSM. Os nomes do OSM não são exibidos.
+const SECTOR_LABEL = { A: 'Setor A', B: 'Setor B', C: 'Setor C', D: 'Setor D', E: 'Setor Esportivo' };
+// Os ajustes (prédios inexistentes, nomes, alturas e extras) têm prioridade sobre os nomes oficiais
+async function loadOfficialNames(cfg) {
+  const info = { nomes: {}, removidos: new Set(), alturas: {}, extras: [] };
+  const getJson = async (url) => {
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    officialNames = (await res.json()).predios || {};
-  } catch (err) {
-    console.warn('Não foi possível carregar os nomes oficiais; os prédios ficarão sem nome.', err);
-    officialNames = {};
+    return res.json();
+  };
+  const [nomes, ajustes] = await Promise.allSettled([getJson(cfg.nomes), getJson(cfg.ajustes)]);
+  if (nomes.status === 'fulfilled') Object.assign(info.nomes, nomes.value.predios);
+  else console.warn('Não foi possível carregar os nomes oficiais; os prédios ficarão sem nome.', nomes.reason);
+  if (ajustes.status === 'fulfilled') {
+    const adj = ajustes.value;
+    Object.assign(info.nomes, adj.nomes);
+    info.removidos = new Set(Object.keys(adj.remover || {}));
+    info.alturas = adj.alturas || {};
+    info.extras = adj.extras || []; // prédios, pisos e caminhos que não estão no OSM (GeoJSON em lon/lat)
+  } else {
+    console.warn('Não foi possível carregar os ajustes manuais dos prédios.', ajustes.reason);
   }
-  try {
-    const res = await fetch(MANUAL_ADJUSTMENTS_URL);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const adj = await res.json();
-    removedBuildings = new Set(Object.keys(adj.remover || {}));
-    heightOverrides = adj.alturas || {};
-    extraFeatures = Array.isArray(adj.extras) ? adj.extras : [];
-    Object.assign(officialNames, adj.nomes || {});
-  } catch (err) {
-    console.warn('Não foi possível carregar os ajustes manuais dos prédios.', err);
-  }
+  return info;
 }
 
 // Nome exibido: os nomes oficiais distintos daquele prédio, unidos por " / "
@@ -1321,7 +1341,19 @@ function clearCampus() {
   scene.remove(campusGroup);
   campusGroup.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();
+    if (obj.isInstancedMesh) obj.dispose();
   });
+  // Etiquetas e marcadores têm textura e material próprios; os demais materiais são compartilhados
+  for (const o of [...roofLabels, ...obraMarkers]) {
+    o.material.map.dispose();
+    o.material.dispose();
+  }
+  for (const m of obraMarkers) {
+    m.userData.stem.material.dispose();
+    m.userData.ring.material.dispose();
+  }
+  obraMarkers.length = 0;
+  for (const o of obras) o.meshes = [];
   campusGroup = new THREE.Group();
   scene.add(campusGroup);
   buildingMeshes = [];
@@ -1329,14 +1361,12 @@ function clearCampus() {
   hoveredMesh = null;
   selectedMesh = null;
   hideInfoCard();
+  document.getElementById('obras-filters').replaceChildren();
+  document.getElementById('obras-list').replaceChildren(el('p', null, 'Carregando obras...'));
 }
 
-function addEntranceGateSede() {
-  if (currentCampusKey !== 'sede') return;
-
-  // Posição real da Portaria Principal da UFCG sobre o eixo da avenida de entrada
-  const gateX = -58.1;
-  const gateZ = 320.0;
+// Pórtico da entrada principal da Sede, na posição real, sobre o eixo da avenida de entrada
+function addEntranceGate({ x: gateX, z: gateZ }) {
   const gateGroup = new THREE.Group();
   gateGroup.position.set(gateX, 0, gateZ);
 
@@ -1420,9 +1450,13 @@ function addEntranceGateSede() {
   campusGroup.add(gateGroup);
 }
 
-// --- Grade de ferro no limite do campus (polígono amenity=university da UFCG no OSM) ---
-const CAMPUS_BOUNDARY_ID = 'way/138277880';
-const PORTARIA_POS = { x: -58.1, z: 320.0 }; // mesmo ponto de addEntranceGateSede
+/** O ponto está a menos de r metros da portaria do campus aberto? (false se o campus não tem portaria 3D) */
+function nearGate(x, z, r) {
+  const p = CAMPUSES[currentCampusKey].portaria;
+  return Boolean(p) && Math.hypot(x - p.x, z - p.z) < r;
+}
+
+// --- Grade de ferro em volta de cada terreno do campus ---
 const FENCE = {
   height: 2.4,        // altura total (m)
   baseHeight: 0.4,    // mureta de concreto
@@ -1447,15 +1481,7 @@ function segmentIntersectionT(p1, p2, p3, p4) {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }
 
-function addCampusFence(geojson, center) {
-  const boundary = geojson.features.find((f) => f.id === CAMPUS_BOUNDARY_ID);
-  if (!boundary || boundary.geometry?.type !== 'Polygon') return;
-
-  const ring = boundary.geometry.coordinates[0].map(([lon, lat]) => {
-    const [x, z] = project(lon, lat, center);
-    return { x, z };
-  });
-
+function addCampusFence(ring, geojson, center) {
   // Segmentos do perímetro com a posição acumulada (s) ao longo dele
   const segs = [];
   let perimeter = 0;
@@ -1486,7 +1512,7 @@ function addCampusFence(geojson, center) {
     }
   }
   const isOpen = (s, x, z) => {
-    if (Math.hypot(x - PORTARIA_POS.x, z - PORTARIA_POS.z) < FENCE.portariaGap) return true;
+    if (nearGate(x, z, FENCE.portariaGap)) return true;
     return gaps.some((g) => {
       const d = Math.abs(s - g.s);
       return Math.min(d, perimeter - d) < g.half;
@@ -1653,7 +1679,7 @@ const crownFlatGeo = new THREE.SphereGeometry(1, 9, 6);
 const bushGeo = new THREE.IcosahedronGeometry(1, 0);
 
 /**
- * ctx: { campusRing, buildingGrid, roadGrid, fenceGrid, buildingRings, blockRings,
+ * ctx: { campusRings, buildingGrid, roadGrid, fenceGrid, buildingRings, blockRings,
  *        woodRings, scrubRings, parkRings, campusRoads, treeNodes }
  */
 function addVegetation(ctx) {
@@ -1665,7 +1691,7 @@ function addVegetation(ctx) {
     if (ctx.roadGrid.hits(x, z, 1.2)) return true;
     if (ctx.buildingGrid.hits(x, z, clearance)) return true;
     if (ctx.fenceGrid.hits(x, z, 1.5)) return true;
-    if (Math.hypot(x - PORTARIA_POS.x, z - PORTARIA_POS.z) < 22) return true;
+    if (nearGate(x, z, 22)) return true;
     for (const r of ctx.buildingRings) if (pointInRing(x, z, r)) return true;
     for (const r of ctx.blockRings) if (pointInRing(x, z, r)) return true;
     return false;
@@ -1708,16 +1734,18 @@ function addVegetation(ctx) {
           const off = (halfW + 3.5 + rand() * 1.5) * side;
           const x = a.x + ux * t - uz * off;
           const z = a.z + uz * t + ux * off;
-          if (pointInRing(x, z, ctx.campusRing) && !blocked(x, z)) addTree(x, z);
+          if (ctx.campusRings.some((r) => pointInRing(x, z, r)) && !blocked(x, z)) addTree(x, z);
         }
       }
     }
   }
   // 5. Árvores soltas pelo terreno do campus
-  scatter(ctx.campusRing, 19, 0.38, (x, z) => {
-    for (const r of ctx.woodRings) if (pointInRing(x, z, r)) return;
-    if (!blocked(x, z, 3)) addTree(x, z);
-  });
+  for (const ring of ctx.campusRings) {
+    scatter(ring, 19, 0.38, (x, z) => {
+      for (const r of ctx.woodRings) if (pointInRing(x, z, r)) return;
+      if (!blocked(x, z, 3)) addTree(x, z);
+    });
+  }
   // 6. Árvores mapeadas individualmente no OSM
   for (const t of ctx.treeNodes) addTree(t.x, t.z, 1.0, 1.3);
   // 7. Moitas ao pé das árvores, para quebrar a regularidade
@@ -1796,17 +1824,20 @@ function addVegetation(ctx) {
   return { trees: trees.length, bushes: bushes.length };
 }
 
+/** Monta a cena do campus. Retorna false se outro campus foi aberto durante o carregamento. */
 async function loadCampus(campusKey) {
-  currentCampusKey = campusKey;
+  const sequence = ++loadSequence;
   const cfg = CAMPUSES[campusKey];
-  document.getElementById('stats').textContent = `Carregando ${cfg.label}...`;
+  document.getElementById('stats').textContent = 'Carregando mapa...';
   clearCampus();
+  currentCampusKey = campusKey;
 
   try {
-    const res = await fetch(cfg.file);
+    const [res, info] = await Promise.all([fetch(cfg.file), loadOfficialNames(cfg)]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const geojson = await res.json();
-    if (campusKey === 'sede' && extraFeatures.length) geojson.features.push(...extraFeatures);
+    if (sequence !== loadSequence) return false;
+    geojson.features.push(...info.extras);
 
     const toXZ = ([lon, lat]) => {
       const [x, z] = project(lon, lat, cfg.center);
@@ -1814,7 +1845,7 @@ async function loadCampus(campusKey) {
     };
     // Dados coletados na 1ª passada para recortes de meio-fio e vegetação
     const veg = {
-      campusRing: null,
+      campusRings: [],
       buildingGrid: new SegmentGrid(25),
       roadGrid: new SegmentGrid(25),
       fenceGrid: new SegmentGrid(25),
@@ -1831,13 +1862,18 @@ async function loadCampus(campusKey) {
 
     // Foco no campus: só entram prédios dentro do limite da UFCG; vias e áreas só no campus
     // ou numa faixa de contexto ao redor dele.
-    const campusFeature = geojson.features.find((f) => f.id === CAMPUS_BOUNDARY_ID);
-    const campusRingXZ = campusFeature ? campusFeature.geometry.coordinates[0].map(toXZ) : null;
+    const campusRings = geojson.features
+      .filter((f) => cfg.limites.includes(f.id))
+      .map((f) => f.geometry.coordinates[0].map(toXZ));
+    veg.campusRings = campusRings;
     const boundaryGrid = new SegmentGrid(40);
-    if (campusRingXZ) {
-      for (let k = 0; k < campusRingXZ.length - 1; k++) boundaryGrid.add(campusRingXZ[k], campusRingXZ[k + 1], CONTEXT_BUFFER);
+    for (const ring of campusRings) {
+      for (let k = 0; k < ring.length - 1; k++) {
+        boundaryGrid.add(ring[k], ring[k + 1], CONTEXT_BUFFER);
+        veg.fenceGrid.add(ring[k], ring[k + 1], 0);
+      }
     }
-    const inCampus = (x, z) => !campusRingXZ || pointInRing(x, z, campusRingXZ);
+    const inCampus = (x, z) => !campusRings.length || campusRings.some((r) => pointInRing(x, z, r));
     // buf <= CONTEXT_BUFFER (a grade foi montada com esse raio)
     const nearCampus = (x, z, buf = CONTEXT_BUFFER) => inCampus(x, z) || boundaryGrid.hits(x, z, buf - CONTEXT_BUFFER);
     const ringCenter = (r) => ({ x: r.reduce((a, p) => a + p.x, 0) / r.length, z: r.reduce((a, p) => a + p.z, 0) / r.length });
@@ -1874,17 +1910,17 @@ async function loadCampus(campusKey) {
       if (props.building && geom.type === 'Polygon') {
         const ring = geom.coordinates[0];
         if (!ring || ring.length < 4) continue;
-        if (removedBuildings.has(feature.id)) continue; // não existe no campus (ajustes_manuais.json)
+        if (info.removidos.has(feature.id)) continue; // não existe no campus (arquivo de ajustes)
 
         const bc = ringCenter(ring.map(toXZ));
         if (!inCampus(bc.x, bc.z)) continue; // prédios fora da UFCG não entram
 
         const shape = createPolygonShape(ring, cfg.center);
         const facadeEntry = USE_FACADE_TEXTURES ? findFacadeEntry(feature) : null;
-        const height = heightOverrides[feature.id] > 0
-          ? heightOverrides[feature.id]
+        const height = info.alturas[feature.id] > 0
+          ? info.alturas[feature.id]
           : facadeEntry && facadeEntry.altura > 0 ? facadeEntry.altura : estimateHeight(props);
-        const official = officialNames[feature.id] || null;
+        const official = info.nomes[feature.id] || null;
         const isNamed = Boolean(official);
         const levels = parseFloat(props['building:levels']);
         const floors = levels > 0 ? Math.round(levels) : Math.max(1, Math.round(height / FLOOR_HEIGHT));
@@ -1942,13 +1978,10 @@ async function loadCampus(campusKey) {
 
         const xzRing = ring.map(toXZ);
         // Outros terrenos universitários (ex.: UEPB) e áreas longe do campus não entram
-        if (props.amenity === 'university' && feature.id !== CAMPUS_BOUNDARY_ID) continue;
+        const isLimit = cfg.limites.includes(feature.id);
+        if (props.amenity === 'university' && !isLimit) continue;
         const ac = ringCenter(xzRing);
-        if (feature.id !== CAMPUS_BOUNDARY_ID && !nearCampus(ac.x, ac.z, AREA_CONTEXT)) continue;
-        if (feature.id === CAMPUS_BOUNDARY_ID) {
-          veg.campusRing = xzRing;
-          for (let k = 0; k < xzRing.length - 1; k++) veg.fenceGrid.add(xzRing[k], xzRing[k + 1], 0);
-        }
+        if (!isLimit && !nearCampus(ac.x, ac.z, AREA_CONTEXT)) continue;
         if (props.natural === 'water' || props.water || props.amenity === 'parking' || props.leisure === 'pitch' ||
             props.leisure === 'track' || props.sport || props['area:highway']) veg.blockRings.push(xzRing);
         else if (props.natural === 'wood') veg.woodRings.push(xzRing);
@@ -2006,7 +2039,7 @@ async function loadCampus(campusKey) {
     for (const road of roadDefs) {
       const { pts, width } = road;
       const curbKeep = (x, z) =>
-        !veg.roadGrid.hits(x, z, -0.2, road.id) && Math.hypot(x - PORTARIA_POS.x, z - PORTARIA_POS.z) > 19;
+        !veg.roadGrid.hits(x, z, -0.2, road.id) && !nearGate(x, z, 19);
       if (road.isFoot) {
         addRoadRibbon(pts, width, 0.11, matSidewalk, SIDEWALK_TILE, false, false, true, null, roadBatches);
       } else if (road.isMainAsphalt) {
@@ -2023,19 +2056,22 @@ async function loadCampus(campusKey) {
     finishRoadBatches(roadBatches);
 
     finishBuildingDressing(dress);
-    if (veg.campusRing) addVegetation(veg);
-    addEntranceGateSede();
-    addCampusFence(geojson, cfg.center);
+    if (campusRings.length) addVegetation(veg);
+    if (cfg.portaria) addEntranceGate(cfg.portaria);
+    for (const ring of campusRings) addCampusFence(ring, geojson, cfg.center);
 
-    document.getElementById('stats').textContent = cfg.label;
-    if (campusRingXZ) fitViewToCampus(campusRingXZ);
+    document.getElementById('stats').textContent = '';
+    if (campusRings.length) fitViewToCampus(campusRings.flat());
     setOverviewCamera();
     renderer.shadowMap.needsUpdate = true;
   } catch (err) {
+    if (sequence !== loadSequence) return false;
     console.error(err);
+    currentCampusKey = null; // tenta de novo na próxima vez que o campus for aberto
     document.getElementById('stats').replaceChildren(
       dsMessage('danger', 'Não foi possível carregar o mapa. Recarregue a página ou tente novamente em instantes.'));
   }
+  return true;
 }
 
 // --- Enquadramento no campus ---
@@ -2044,8 +2080,8 @@ const ROAD_CONTEXT = 45;   // vias de fora: só até esta distância do limite
 const AREA_CONTEXT = 20;   // áreas de fora (estacionamentos, praças): só coladas no limite
 const campusView = { cx: 0, cz: 0, r: 450, minX: -500, maxX: 500, minZ: -500, maxZ: 500 };
 
-function fitViewToCampus(ring) {
-  const bb = ringBBox(ring);
+function fitViewToCampus(points) {
+  const bb = ringBBox(points);
   Object.assign(campusView, {
     cx: (bb.minX + bb.maxX) / 2,
     cz: (bb.minZ + bb.maxZ) / 2,
@@ -2366,7 +2402,7 @@ for (const panel of document.querySelectorAll('.hud-panel')) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (!NAV_KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey || lbState) return;
+  if (!mapVisible || !NAV_KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey || lbState) return;
   if (e.target.closest?.('input, textarea, select, br-input, .sheet')) return;
   e.preventDefault();
   cameraTargetAnim = null;
@@ -2489,7 +2525,8 @@ const STATUS_INFO = {
   'Concluída': { color: token('--success'), prio: 1 }
 };
 const STATUS_ORDER = ['Em andamento', 'Paralisada', 'Planejada', 'Concluída'];
-let obras = [];
+let allObras = []; // todas as linhas da planilha
+let obras = [];    // só as do campus aberto
 let obrasNaoLocalizadas = [];
 let obrasLoadError = null;
 let obrasStatusFilter = null;
@@ -2585,6 +2622,12 @@ function collectRowPhotos(r) {
   return out;
 }
 
+/** Chave do campus a partir da coluna "Campus" da planilha (sem diferenciar maiúsculas e acentos). */
+function campusFromSheet(v) {
+  const norm = (t) => stripAccents(String(t ?? '').trim().toLowerCase());
+  return Object.keys(CAMPUSES).find((k) => norm(CAMPUSES[k].planilha) === norm(v)) || null;
+}
+
 function rowToObra(r) {
   const get = (k) => (r[k] === null || r[k] === undefined || r[k] === '' ? null : r[k]);
   const setor = String(get('Setor') ?? '').trim().toUpperCase();
@@ -2594,6 +2637,7 @@ function rowToObra(r) {
   if (!id && !servico) return null; // linha vazia
   return {
     id,
+    campus: campusFromSheet(get('Campus')),
     setor,
     numero,
     ref: setor && numero ? `${setor}${String(numero).padStart(2, '0')}` : '',
@@ -2643,7 +2687,7 @@ async function loadObras() {
         throw new Error(detail);
       }
       const payload = await res.json();
-      obras = (Array.isArray(payload?.rows) ? payload.rows : []).map(rowToObra).filter(Boolean);
+      allObras = (Array.isArray(payload?.rows) ? payload.rows : []).map(rowToObra).filter(Boolean);
       obrasLoadError = null;
       return;
     }
@@ -2656,11 +2700,11 @@ async function loadObras() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const wb = XLSX.read(await res.arrayBuffer(), { type: 'array' });
     const ws = wb.Sheets[obrasSheetName] || wb.Sheets[wb.SheetNames[0]];
-    obras = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true }).map(rowToObra).filter(Boolean);
+    allObras = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true }).map(rowToObra).filter(Boolean);
     obrasLoadError = null;
   } catch (err) {
     console.error('Não foi possível ler a planilha de obras:', err);
-    obras = [];
+    allObras = [];
     obrasLoadError = err;
   }
 }
@@ -2781,7 +2825,9 @@ function addObraMarker(anchor, list, status) {
   sprite.userData.ring = ring;
 }
 
-function applyObrasToMap() {
+function applyObrasToMap(campusKey) {
+  obras = allObras.filter((o) => o.campus === campusKey);
+  obrasStatusFilter = null;
   const byRef = new Map();
   for (const mesh of buildingMeshes) {
     mesh.userData.obras = [];
@@ -2819,7 +2865,7 @@ function applyObrasToMap() {
   renderObrasPanel();
   const statsEl = document.getElementById('stats');
   // Sem mapa, o aviso de erro fica no lugar das estatísticas
-  if (!statsEl.querySelector('br-message')) statsEl.textContent += ` · ${obras.length} obra${obras.length === 1 ? '' : 's'}`;
+  if (!statsEl.querySelector('br-message')) statsEl.textContent = obrasLoadError ? '' : countObras(obras.length);
 }
 
 // --- Elementos de interface (DOM montado com textContent: dados da planilha nunca viram HTML) ---
@@ -2858,6 +2904,8 @@ function progressBar(pct, status) {
   row.append(wrap, el('span', 'progress-pct', `${pct}%`));
   return row;
 }
+
+const countObras = (n) => (n === 0 ? 'Nenhuma obra cadastrada' : `${n} obra${n === 1 ? '' : 's'}`);
 
 function renderObrasInCard(mesh) {
   const box = document.getElementById('info-obras');
@@ -3370,7 +3418,7 @@ let lastFrameTime = performance.now();
 let rafId = null;
 
 function scheduleFrame() {
-  if (rafId === null && !document.hidden) {
+  if (rafId === null && mapVisible && !document.hidden) {
     lastFrameTime = performance.now();
     rafId = requestAnimationFrame(animate);
   }
@@ -3389,7 +3437,7 @@ document.addEventListener('visibilitychange', () => {
 
 function animate() {
   rafId = null;
-  if (document.hidden) return;
+  if (document.hidden || !mapVisible) return;
   rafId = requestAnimationFrame(animate);
   if (webglContextLost) return;
 
@@ -3422,7 +3470,108 @@ function animate() {
 
 // A Rawline precisa estar carregada antes de desenhar textos em canvas
 const fontsReady = Promise.all(['400', '600', '700'].map((w) => document.fonts.load(`${w} 28px Rawline`))).catch(() => {});
-Promise.all([loadOfficialNames(), loadObras(), fontsReady, USE_FACADE_TEXTURES ? loadFacadeConfig() : Promise.resolve()])
-  .then(() => loadCampus('sede'))
-  .then(applyObrasToMap);
-scheduleFrame();
+const dataReady = Promise.all([loadObras(), fontsReady, USE_FACADE_TEXTURES ? loadFacadeConfig() : null]).then(() => {
+  // Erro de preenchimento da planilha: interessa à equipe, não ao público
+  const semCampus = allObras.filter((o) => !o.campus);
+  if (semCampus.length) {
+    console.warn('Obras sem campus válido na planilha (não aparecem no site):', semCampus.map((o) => o.id || o.servico).join(', '));
+  }
+});
+
+// --- Tela inicial e troca de campus ---
+// O endereço manda na tela: sem parâmetro é a lista de campi; ?campus=ccbs abre o mapa daquele campus.
+const homeEl = document.getElementById('inicio');
+const homeTitle = document.getElementById('inicio-titulo');
+const mapEl = document.getElementById('mapa');
+const PAGE_TITLE = document.title;
+
+function campusFromUrl() {
+  const key = (new URLSearchParams(location.search).get('campus') || '').toLowerCase();
+  return Object.hasOwn(CAMPUSES, key) ? key : null;
+}
+
+function goTo(campusKey) {
+  history.pushState(null, '', campusKey ? `?campus=${campusKey}` : location.pathname);
+  showScreen(true);
+}
+
+/** Resumo das obras de um campus para o cartão da tela inicial. */
+function obrasSummary(campusKey) {
+  const list = allObras.filter((o) => o.campus === campusKey);
+  const box = el('div', 'campus-obras');
+  box.append(el('p', 'campus-obras-total', countObras(list.length)));
+  const ul = el('ul');
+  for (const st of STATUS_ORDER) {
+    const n = list.filter((o) => o.status === st).length;
+    if (!n) continue;
+    const li = el('li');
+    li.append(statusDot(st), `${st}: ${n}`);
+    ul.append(li);
+  }
+  if (ul.children.length) box.append(ul);
+  return box;
+}
+
+function renderHome() {
+  document.getElementById('inicio-campi').replaceChildren(...Object.entries(CAMPUSES).map(([key, cfg]) => {
+    const dl = el('dl', 'campus-dados');
+    for (const [k, v] of [['Cidade', cfg.cidade], ['Endereço', cfg.endereco], ['Blocos no mapa', cfg.blocos]]) {
+      dl.append(el('dt', null, k), el('dd', null, v));
+    }
+    const content = ds('div', { slot: 'content', class: 'campus-corpo' }, el('p', null, cfg.descricao), dl);
+    const obrasBox = el('div', 'campus-obras', 'Carregando obras...');
+    content.append(obrasBox);
+    dataReady.then(() => {
+      if (obrasLoadError) obrasBox.remove(); // o aviso fica no topo da página
+      else obrasBox.replaceWith(obrasSummary(key));
+    });
+    const button = ds('br-button', { type: 'button', emphasis: 'primary', 'aria-label': `Explorar ${cfg.nome}` }, 'Explorar campus');
+    button.addEventListener('click', () => goTo(key));
+    const item = el('li');
+    item.append(ds('br-card', { class: 'campus-card' },
+      ds('div', { slot: 'header' }, el('h3', null, cfg.nome)),
+      content,
+      ds('div', { slot: 'footer' }, button)));
+    return item;
+  }));
+  dataReady.then(() => {
+    if (obrasLoadError) {
+      document.getElementById('inicio-avisos').replaceChildren(
+        dsMessage('danger', 'Não foi possível carregar os dados das obras. Você ainda pode explorar os mapas.'));
+    }
+  });
+}
+
+async function showScreen(moveFocus) {
+  const key = campusFromUrl();
+  mapVisible = Boolean(key);
+  homeEl.classList.toggle('hidden', mapVisible);
+  mapEl.classList.toggle('hidden', !mapVisible);
+  container.classList.toggle('hidden', !mapVisible);
+  document.querySelector('br-skip-link').classList.toggle('hidden', !mapVisible); // os atalhos são do mapa
+  tooltip.classList.add('hidden');
+  if (lbState) closeLightbox();
+  navKeys.clear();
+  hideInfoCard();
+  closeMobileSearch();
+  searchInput.value = '';
+  searchResults.replaceChildren();
+  document.title = key ? `${CAMPUSES[key].nome} - ${PAGE_TITLE}` : PAGE_TITLE;
+  if (!key) {
+    if (moveFocus) homeTitle.focus();
+    return;
+  }
+
+  document.getElementById('campus-nome').textContent = CAMPUSES[key].nome;
+  setObrasPanelOpen(isDesktopLayout());
+  if (moveFocus) document.getElementById('busca').focus();
+  scheduleFrame();
+  if (key === currentCampusKey) return; // já está montado (ou carregando)
+  const loaded = await Promise.all([loadCampus(key), dataReady]);
+  if (loaded[0] && key === (currentCampusKey ?? key)) applyObrasToMap(key);
+}
+
+document.getElementById('btn-campi').addEventListener('click', () => goTo(null));
+window.addEventListener('popstate', () => showScreen(true));
+renderHome();
+showScreen(false);

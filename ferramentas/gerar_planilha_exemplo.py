@@ -4,6 +4,7 @@ A planilha real pode substituir este arquivo mantendo a aba "Obras" e os cabeça
 Uso: python -I ferramentas/gerar_planilha_exemplo.py   (a partir da pasta do projeto)
 """
 import ast
+import json
 import os
 from datetime import date
 
@@ -22,13 +23,22 @@ FOTOS = os.path.join(ROOT, "dados", "fotos")
 src = open(os.path.join(ROOT, "ferramentas", "mapa_oficial", "assemble.py"), encoding="utf-8").read()
 LEG = ast.literal_eval(src.split("LEG = ", 1)[1].split("\nSECTOR_NAME", 1)[0])
 
+# Blocos de cada campus: (campus, setor, nº, nome). O campus é o valor `planilha` de CAMPUSES no app.js.
+BLOCOS = [("Sede", sec, i, n) for sec, names in LEG.items() for i, n in enumerate(names, start=1)]
+with open(os.path.join(ROOT, "mapas", "oficiais", "nomes_ccbs.json"), encoding="utf-8") as fh:
+    BLOCOS += sorted(("CCBS", e["setor"], e["numero"], e["nome"])
+                     for entries in json.load(fh)["predios"].values() for e in entries)
+CAMPI = list(dict.fromkeys(b[0] for b in BLOCOS))
+SETORES = sorted({b[1] for b in BLOCOS})
+
 STATUS = ["Planejada", "Em andamento", "Paralisada", "Concluída"]
 TIPOS = ["Pintura", "Reforma", "Cobertura", "Elétrica", "Hidráulica", "Climatização", "Acessibilidade",
          "Impermeabilização", "Esquadrias", "Piso", "Outro"]
 
 HEADERS = [
     ("ID", 12, "Identificador único da obra. Exemplos usam o prefixo EX-."),
-    ("Setor", 7, "Setor do bloco no mapa oficial: A, B, C ou E (esportivo)."),
+    ("Campus", 10, "Campus da obra (lista): Sede ou CCBS."),
+    ("Setor", 7, "Setor do bloco no mapa oficial: A, B, C ou E (esportivo) na Sede; D no CCBS."),
     ("Nº no mapa", 10, "Número do marcador do bloco no mapa oficial (ex.: 1 para A01 - Reitoria)."),
     ("Bloco (nome oficial)", 34, "Preenchido automaticamente pela aba Blocos. Não editar."),
     ("Serviço", 30, "Título curto do serviço (aparece no marcador do mapa)."),
@@ -48,9 +58,9 @@ HEADERS = [
     ("Observações", 34, "Observações livres."),
 ]
 
-# Linhas de EXEMPLO (fictícias): setor, nº, serviço, tipo, status, %, início, previsão, conclusão,
+# Linhas de EXEMPLO (fictícias), por campus: setor, nº, serviço, tipo, status, %, início, previsão, conclusão,
 # fiscal, empresa, contrato, valor, descrição, nº de fotos, atualização, observações
-ROWS = [
+ROWS_SEDE = [
     ("A", 1, "Pintura externa da fachada", "Pintura", "Em andamento", 0.65, date(2026, 10, 5), date(2027, 1, 30), None,
      "Fiscal Exemplo 1", "Construtora Exemplo Ltda.", "CT 000/2026", 185000,
      "Lixamento, tratamento de fissuras e pintura acrílica das quatro fachadas, incluindo o letreiro.", 3,
@@ -100,6 +110,21 @@ ROWS = [
      "Substituição do piso cerâmico danificado nos corredores do térreo.", 1,
      date(2026, 12, 14), ""),
 ]
+ROWS_CCBS = [
+    ("D", 6, "Pintura interna da biblioteca", "Pintura", "Em andamento", 0.40, date(2026, 11, 16), date(2027, 1, 22), None,
+     "Fiscal Exemplo 5", "Equipe própria (PU)", "OS 0004/2026", 16500,
+     "Pintura das paredes e do teto do salão de leitura e do acervo.", 1,
+     date(2026, 12, 14), ""),
+    ("D", 12, "Revisão da cobertura", "Cobertura", "Planejada", 0, date(2027, 3, 8), date(2027, 5, 28), None,
+     "Fiscal Exemplo 5", "", "PROC 0003/2026", 88000,
+     "Troca de telhas danificadas e limpeza das calhas do Núcleo de Apoio ao Ensino.", 0,
+     date(2026, 12, 9), "Aguardando licitação."),
+    ("D", 1, "Rampas e piso tátil nos acessos", "Acessibilidade", "Concluída", 1, date(2026, 8, 3), date(2026, 9, 30), date(2026, 9, 25),
+     "Fiscal Exemplo 6", "Construtora Exemplo Ltda.", "CT 005/2026", 47000,
+     "Rampas com corrimão e piso tátil nas entradas da Central de Aulas I.", 1,
+     date(2026, 9, 25), ""),
+]
+ROWS = [("Sede", *r) for r in ROWS_SEDE] + [("CCBS", *r) for r in ROWS_CCBS]
 
 STATUS_COLORS = {"Planejada": "#3b82f6", "Em andamento": "#f59e0b", "Paralisada": "#ef4444", "Concluída": "#22c55e"}
 
@@ -123,6 +148,17 @@ def foto_exemplo(path, obra_id, servico, idx, total, status):
     img.save(path, quality=85)
 
 
+COL = {h: j for j, (h, _, _) in enumerate(HEADERS, start=1)}
+L = {h: get_column_letter(j) for h, j in COL.items()}
+
+
+def formula_bloco(r, last_bloco):
+    """Nome oficial do bloco, procurado na aba Blocos por campus + setor + nº (ex.: CCBS-D06)."""
+    ref = f'{L["Campus"]}{r}&"-"&{L["Setor"]}{r}&TEXT({L["Nº no mapa"]}{r},"00")'
+    return (f'IFERROR(INDEX(Blocos!$E$2:$E${last_bloco},MATCH({ref},'
+            f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO")')
+
+
 def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, arial, bold_white, formula_font, border, tab_color):
     """Configura uma aba com estrutura padrão de obras (usada em 'Obras' e 'Rascunho')."""
     ws.sheet_properties.tabColor = tab_color
@@ -137,7 +173,7 @@ def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, a
     ws.row_dimensions[1].height = 32
 
     for k, r in enumerate(rows_data, start=1):
-        (sec, num, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato, valor, desc, nfotos, atual, obs) = r
+        (campus, sec, num, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato, valor, desc, nfotos, atual, obs) = r
         obra_id = f"EX-{k:03d}"
         fotos = []
         for i in range(1, nfotos + 1):
@@ -145,40 +181,42 @@ def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, a
             foto_exemplo(os.path.join(ROOT, rel), obra_id, serv, i, nfotos, status)
             fotos.append(rel)
         row = ws.max_row + 1
-        ws.append([obra_id, sec, num, None, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato,
+        ws.append([obra_id, campus, sec, num, None, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato,
                    valor, desc, "; ".join(fotos), atual, obs])
-        ws.cell(row=row, column=4).value = (
-            f'=IFERROR(INDEX(Blocos!$D$2:$D${last_bloco},MATCH(B{row}&TEXT(C{row},"00"),'
-            f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO")')
+        ws.cell(row=row, column=COL["Bloco (nome oficial)"]).value = f"={formula_bloco(row, last_bloco)}"
 
     n_last = ws.max_row
     end = n_last + 200
+    col_bloco = COL["Bloco (nome oficial)"]
+    cols_texto = {COL[h] for h in ("Serviço", "Descrição", "Fotos", "Observações")}
     for row in ws.iter_rows(min_row=2, max_row=end, max_col=len(HEADERS)):
         for c in row:
             c.font = arial
             c.border = border
-            c.alignment = Alignment(vertical="top", wrap_text=c.column in (5, 16, 17, 19))
-            if c.column != 4:
+            c.alignment = Alignment(vertical="top", wrap_text=c.column in cols_texto)
+            if c.column != col_bloco:
                 c.fill = input_fill
             else:
                 c.font = formula_font
     for r in range(2, end + 1):
-        ws.cell(row=r, column=8).number_format = "0%"
-        for col in (9, 10, 11, 18):
-            ws.cell(row=r, column=col).number_format = "DD/MM/YYYY"
-        ws.cell(row=r, column=15).number_format = '"R$" #,##0.00'
+        ws.cell(row=r, column=COL["% concluído"]).number_format = "0%"
+        for h in ("Início", "Previsão de término", "Conclusão", "Última atualização"):
+            ws.cell(row=r, column=COL[h]).number_format = "DD/MM/YYYY"
+        ws.cell(row=r, column=COL["Valor (R$)"]).number_format = '"R$" #,##0.00'
     # Linhas futuras já com a fórmula do nome do bloco
     for r in range(n_last + 1, end + 1):
-        ws.cell(row=r, column=4).value = (
-            f'=IF(B{r}="","",IFERROR(INDEX(Blocos!$D$2:$D${last_bloco},MATCH(B{r}&TEXT(C{r},"00"),'
-            f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO"))')
+        ws.cell(row=r, column=col_bloco).value = f'=IF({L["Setor"]}{r}="","",{formula_bloco(r, last_bloco)})'
 
-    dv_setor = DataValidation(type="list", formula1='"A,B,C,E"', allow_blank=True)
+    dv_campus = DataValidation(type="list", formula1='"' + ",".join(CAMPI) + '"', allow_blank=True,
+                               error="Escolha um campus da lista.", showErrorMessage=True)
+    dv_setor = DataValidation(type="list", formula1='"' + ",".join(SETORES) + '"', allow_blank=True)
     dv_status = DataValidation(type="list", formula1='"' + ",".join(STATUS) + '"', allow_blank=True)
     dv_tipo = DataValidation(type="list", formula1='"' + ",".join(TIPOS) + '"', allow_blank=True)
     dv_pct = DataValidation(type="decimal", operator="between", formula1="0", formula2="1", allow_blank=True,
                             error="Use um percentual entre 0% e 100%.", showErrorMessage=True)
-    for dv, col in ((dv_setor, "B"), (dv_status, "G"), (dv_tipo, "F"), (dv_pct, "H")):
+    for dv, h in ((dv_campus, "Campus"), (dv_setor, "Setor"), (dv_status, "Status"), (dv_tipo, "Tipo"),
+                  (dv_pct, "% concluído")):
+        col = L[h]
         ws.add_data_validation(dv)
         dv.add(f"{col}2:{col}{end}")
     ws.freeze_panes = "B2"
@@ -200,16 +238,15 @@ def main():
     # ---------- Aba Blocos (referência oficial) ----------
     wsB = wb.create_sheet("Blocos")
     wsB.sheet_properties.tabColor = "64748B"
-    wsB.append(["Ref", "Setor", "Nº no mapa", "Nome oficial"])
-    for sec, names in LEG.items():
-        for i, n in enumerate(names, start=1):
-            wsB.append([f"{sec}{i:02d}", sec, i, n])
+    wsB.append(["Ref", "Campus", "Setor", "Nº no mapa", "Nome oficial"])
+    for campus, sec, i, n in BLOCOS:
+        wsB.append([f"{campus}-{sec}{i:02d}", campus, sec, i, n])
     for c in wsB[1]:
         c.font = bold_white; c.fill = head_fill
     for row in wsB.iter_rows(min_row=2):
         for c in row:
             c.font = arial
-    for col, w in zip("ABCD", (8, 7, 11, 70)):
+    for col, w in zip("ABCDE", (12, 10, 7, 11, 70)):
         wsB.column_dimensions[col].width = w
     wsB.freeze_panes = "A2"
     last_bloco = wsB.max_row
@@ -237,7 +274,7 @@ def main():
     wsI = wb.create_sheet("Instruções", 2)
     wsI.sheet_properties.tabColor = "1F3A5F"
     lines = [
-        ("Planilha de obras — Mapa 3D UFCG (Campus Sede)", True),
+        ("Planilha de obras — Mapa 3D UFCG", True),
         ("", False),
         ("ATENÇÃO: as linhas com ID começando em EX- são FICTÍCIAS, apenas para demonstrar o formato.", True),
         ("Apague-as ao começar a usar a planilha com dados reais.", False),
@@ -252,9 +289,10 @@ def main():
         ("", False),
         ("Como preencher (uma linha por obra):", True),
         ("• Células em amarelo-claro são para preencher. A coluna 'Bloco (nome oficial)' é automática.", False),
-        ("• Setor + Nº no mapa identificam o bloco, exatamente como no mapa oficial da UFCG (ex.: A + 1 = AA - REITORIA).", False),
-        ("  Consulte a aba Blocos. Se aparecer 'BLOCO NÃO ENCONTRADO', confira o setor e o número.", False),
-        ("• Um bloco pode ter várias obras: use uma linha para cada, repetindo o mesmo Setor e Nº.", False),
+        ("• Campus: escolha na lista. A obra só aparece no mapa do campus informado; sem campus, ela não aparece no site.", False),
+        ("• Campus + Setor + Nº no mapa identificam o bloco, como no mapa oficial (ex.: Sede + A + 1 = AA - REITORIA).", False),
+        ("  Consulte a aba Blocos. Se aparecer 'BLOCO NÃO ENCONTRADO', confira o campus, o setor e o número.", False),
+        ("• Um bloco pode ter várias obras: use uma linha para cada, repetindo o mesmo Campus, Setor e Nº.", False),
         ("  Nos exemplos: Reitoria (A 1) e Biblioteca Central (A 19) têm 3 obras cada; CAA (C 8) tem 2.", False),
         ("  No mapa, o bloco fica com a cor da obra mais urgente (Paralisada > Em andamento > Planejada > Concluída)", False),
         ("  e o cartão do bloco lista todas as obras.", False),

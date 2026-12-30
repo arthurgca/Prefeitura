@@ -10,7 +10,6 @@ ferramentas
 dados/snapshot
 mapas/oficiais/*.pdf
 mapas/osm/*_osm.json
-mapas/osm/ufcg_ccbs.geojson
 mapas/texturas/sede_streets.png
 mapas/texturas/ccbs_streets.png
 mapas/texturas/streets_meta.json

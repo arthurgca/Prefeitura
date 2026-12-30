@@ -1,0 +1,25 @@
+{
+ "descricao": "Ajustes sobre o OSM no CCBS. O OSM desenha os blocos D07, D09, D10, D11, D12 e D14 como um prédio só: aqui eles são separados seguindo o mapa oficial (divisões aproximadas, a conferir pela Prefeitura). Também entram o terreno ao norte da avenida, os estacionamentos e os acessos, que faltam no OSM.",
+ "remover": {
+  "way/666372193": "Contorno único de vários blocos (substituído por extra/ccbs-d07 a d14)"
+ },
+ "nomes": {},
+ "alturas": {
+  "way/666372194": 3.2
+ },
+ "extras": [
+  {"type": "Feature", "id": "extra/ccbs-terreno-norte", "properties": {"amenity": "university", "name": "CCBS - terreno ao norte da avenida (contorno do muro way/666372203)"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9188733, -7.2105253], [-35.9191281, -7.2103922], [-35.9193012, -7.2103003], [-35.9193185, -7.2102911], [-35.9189994, -7.2097403], [-35.9182681, -7.2101473], [-35.9180767, -7.2102538], [-35.9183837, -7.2107889], [-35.9188331, -7.2105439], [-35.9188733, -7.2105253]]]}},
+  {"type": "Feature", "id": "extra/ccbs-d07", "properties": {"building": "university"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9191935, -7.2109262], [-35.9187257, -7.2110289], [-35.9187577, -7.21117], [-35.9192246, -7.2110676], [-35.9191935, -7.2109262]]]}},
+  {"type": "Feature", "id": "extra/ccbs-d09", "properties": {"building": "university"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9190033, -7.2111235], [-35.9187592, -7.2111771], [-35.9187668, -7.2112116], [-35.9187736, -7.2112258], [-35.9190142, -7.211173], [-35.9190033, -7.2111235]]]}},
+  {"type": "Feature", "id": "extra/ccbs-d10", "properties": {"building": "university"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9190449, -7.2111737], [-35.9187778, -7.2112323], [-35.9188145, -7.2113021], [-35.9190618, -7.2112506], [-35.9190449, -7.2111737]]]}},
+  {"type": "Feature", "id": "extra/ccbs-d11", "properties": {"building": "university"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9190657, -7.2112682], [-35.9188643, -7.2113134], [-35.918885, -7.2114033], [-35.9190864, -7.2113582], [-35.9190657, -7.2112682]]]}},
+  {"type": "Feature", "id": "extra/ccbs-d12", "properties": {"building": "university"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9198937, -7.2109735], [-35.9190944, -7.2111499], [-35.9191242, -7.2113443], [-35.9192745, -7.2113113], [-35.9192795, -7.2113297], [-35.9199092, -7.2111915], [-35.91989, -7.2111087], [-35.9199227, -7.2111015], [-35.9198937, -7.2109735]]]}},
+  {"type": "Feature", "id": "extra/ccbs-d14", "properties": {"building": "university"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9195074, -7.2112871], [-35.919281, -7.2113368], [-35.9192865, -7.2113615], [-35.9191945, -7.2113817], [-35.9192162, -7.211476], [-35.9195343, -7.2114053], [-35.9195074, -7.2112871]]]}},
+  {"type": "Feature", "id": "extra/ccbs-estacionamento-oeste", "properties": {"amenity": "parking"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9197719, -7.2106854], [-35.9190733, -7.2108387], [-35.9190869, -7.2109005], [-35.9197855, -7.2107472], [-35.9197719, -7.2106854]]]}},
+  {"type": "Feature", "id": "extra/ccbs-estacionamento-leste", "properties": {"amenity": "parking"}, "geometry": {"type": "Polygon", "coordinates": [[[-35.9188973, -7.2108819], [-35.9183244, -7.2110169], [-35.9183351, -7.2110655], [-35.91891, -7.2109393], [-35.9188973, -7.2108819]]]}},
+  {"type": "Feature", "id": "extra/ccbs-acesso-oeste", "properties": {"highway": "service", "service": "driveway"}, "geometry": {"type": "LineString", "coordinates": [[-35.9190744, -7.2107597], [-35.9190987, -7.2108701]]}},
+  {"type": "Feature", "id": "extra/ccbs-acesso-leste", "properties": {"highway": "service", "service": "driveway"}, "geometry": {"type": "LineString", "coordinates": [[-35.9188622, -7.2108063], [-35.9188865, -7.2109167]]}},
+  {"type": "Feature", "id": "extra/ccbs-ligacao-acessos", "properties": {"highway": "service", "service": "driveway"}, "geometry": {"type": "LineString", "coordinates": [[-35.9190987, -7.2108701], [-35.9188865, -7.2109167]]}},
+  {"type": "Feature", "id": "extra/ccbs-acesso-norte", "properties": {"highway": "service", "service": "driveway"}, "geometry": {"type": "LineString", "coordinates": [[-35.9188095, -7.210821], [-35.9188547, -7.2105315], [-35.9187099, -7.2102511], [-35.9186465, -7.2101742]]}}
+ ]
+}
