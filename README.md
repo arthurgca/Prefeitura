@@ -141,6 +141,8 @@ python ferramentas/gerar_planilha_exemplo.py
 
 ## Como adicionar um campus
 
+Resumo dos passos. O roteiro completo, com os scripts e a lista de testes, está em [docs/adicionar-campus.md](docs/adicionar-campus.md).
+
 1. **Mapa:** salve o GeoJSON do OpenStreetMap da área em `mapas/osm/ufcg_<campus>.geojson`.
 2. **Nomes:** crie `mapas/oficiais/nomes_<campus>.json`, ligando o `id` de cada prédio do OSM ao setor, número e nome do [mapa oficial](https://prefeitura.ufcg.edu.br/index.php/mapas).
 3. **Ajustes:** crie `mapas/oficiais/ajustes_<campus>.json` com prédios a remover, alturas e o que falta no OSM (prédios, terrenos, caminhos).
