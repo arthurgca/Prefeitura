@@ -74,9 +74,9 @@ Acesse: **http://localhost:8080** (healthcheck em `http://localhost:8080/healthz
 
 A planilha-modelo possui 4 abas:
 - **`Obras`** *(produção)*: única aba lida pelo servidor para gerar o snapshot publicado no mapa 3D.
-- **`Rascunho`**: cópia com a mesma estrutura, validações e fórmulas de `Obras`, para cadastrar e revisar obras sem publicar antes da hora. Quando pronta, copie/mova a linha para `Obras`.
+- **`Rascunho`**: cópia com a mesma estrutura e as mesmas listas de `Obras`, para cadastrar e revisar obras sem publicar antes da hora. Quando pronta, copie/mova a linha para `Obras`.
 - **`Instruções`**: guia de uso para a equipe.
-- **`Blocos`**: tabela oficial usada pela fórmula automática de nome do bloco.
+- **`Blocos`**: opções das listas de `Bloco` (coluna A) e `Tipo` (coluna C). Para mudar uma lista, edite esta aba, não a regra de validação.
 
 > **Dica no Google Sheets:** proteja a aba `Obras` (*Dados → Proteger páginas e intervalos*) para que apenas responsáveis aprovados publiquem, mantendo a aba `Rascunho` aberta para a equipe.
 
@@ -85,9 +85,7 @@ Mantenha a aba **`Obras`** (ou ajuste `OBRAS_SHEET_NAME`) com os cabeçalhos aba
 | Coluna | Descrição |
 |---|---|
 | `ID` | Identificador único da obra (ex.: `OB-001`) |
-| `Campus` | `Sede`, `CCBS`, `Sousa Centro` ou `Sousa BR-230`. Obrigatória: linha sem campus válido não aparece no site |
-| `Setor` | Setor no mapa oficial (`A`, `B`, `C` ou `E` na Sede; `D` no CCBS; `A`, `B` ou `C` em Sousa) |
-| `Nº no mapa` | Número do bloco no mapa oficial (ex.: `1` para `A01 - Reitoria`) |
+| `Bloco` | Opção da lista, com campus, código e nome (ex.: `Sousa Centro · C02 · CENTRAL DE AULAS`). Obrigatória: linha sem bloco válido não aparece no mapa |
 | `Serviço` | Título curto da obra/intervenção |
 | `Tipo` | Categoria (Pintura, Reforma, Cobertura, Elétrica, etc.) |
 | `Status` | `Planejada`, `Em andamento`, `Paralisada` ou `Concluída` |
@@ -103,6 +101,18 @@ Mantenha a aba **`Obras`** (ou ajuste `OBRAS_SHEET_NAME`) com os cabeçalhos aba
 | `Fotos` | Imagens inseridas na célula ou links `https://` separados por `;` |
 | `Última atualização` | Data da última atualização |
 | `Observações` | Notas complementares |
+
+> Planilhas no formato antigo, com as colunas `Campus`, `Setor` e `Nº no mapa` no lugar de `Bloco`, continuam funcionando.
+
+### Lista de blocos automática (Google Sheets)
+
+Faça uma vez só: na aba `Blocos`, apague a coluna A inteira e cole em `A1`:
+
+```text
+=IMPORTDATA("https://raw.githubusercontent.com/arthurgca/Prefeitura/main/dados/blocos.csv")
+```
+
+A partir daí, blocos e campi publicados no branch `main` entram na lista sozinhos (o Google costuma atualizar em até cerca de uma hora), sem importar a planilha de novo. Se o repositório deixar de ser público, cole o conteúdo de `dados/blocos.csv` na coluna A.
 
 ### Como adicionar fotos
 - **Direto na planilha (recomendado):** use *Inserir → Imagem → Inserir imagem na célula* (ou *Sobre as células*) na linha da obra. Para várias fotos na mesma obra, crie colunas extras como `Foto 1`, `Foto 2`, `Foto 3` na mesma linha.
@@ -121,7 +131,7 @@ python server.py
 
 O servidor lê automaticamente o `.env` da raiz (se existir) e sobe em `http://localhost:8080`.
 
-Para gerar novamente a planilha e fotos de exemplo:
+Para gerar novamente a lista de blocos (`dados/blocos.csv`), a planilha-modelo e as fotos de exemplo:
 
 ```bash
 python ferramentas/gerar_planilha_exemplo.py
@@ -134,8 +144,8 @@ python ferramentas/gerar_planilha_exemplo.py
 1. **Mapa:** salve o GeoJSON do OpenStreetMap da área em `mapas/osm/ufcg_<campus>.geojson`.
 2. **Nomes:** crie `mapas/oficiais/nomes_<campus>.json`, ligando o `id` de cada prédio do OSM ao setor, número e nome do [mapa oficial](https://prefeitura.ufcg.edu.br/index.php/mapas).
 3. **Ajustes:** crie `mapas/oficiais/ajustes_<campus>.json` com prédios a remover, alturas e o que falta no OSM (prédios, terrenos, caminhos).
-4. **Cadastro:** acrescente a entrada em `CAMPUSES`, no início do `app.js`. O campo `planilha` é o valor usado na coluna `Campus`. Se o campus tiver um setor novo, inclua-o em `SECTOR_LABEL`. Se uma via importante passar a mais de 45 m do limite, aumente a faixa com `faixaVias`.
-5. **Planilha:** inclua os blocos em `BLOCOS`, em `ferramentas/gerar_planilha_exemplo.py`, e gere a planilha de novo.
+4. **Cadastro:** acrescente a entrada em `CAMPUSES`, no início do `app.js`. O campo `planilha` é o nome do campus na lista de blocos. Se o campus tiver um setor novo, inclua-o em `SECTOR_LABEL`. Se uma via importante passar a mais de 45 m do limite, aumente a faixa com `faixaVias`.
+5. **Lista de blocos:** inclua o campus em `BLOCOS`, em `ferramentas/gerar_planilha_exemplo.py`, rode o script e publique o `dados/blocos.csv`. A planilha em uso não precisa ser trocada.
 
 > No CCBS, o OSM desenha os blocos D07, D09, D10, D11, D12 e D14 como um prédio só. A divisão em `ajustes_ccbs.json` segue o mapa oficial e é aproximada.
 >
@@ -156,7 +166,8 @@ python ferramentas/gerar_planilha_exemplo.py
 ├── .env.example           # Modelo de variáveis de ambiente
 ├── vendor/                # Bundle local do Three.js 0.170.0 (sem dependência de CDN externo)
 ├── dados/
-│   ├── obras.xlsx         # Planilha de exemplo (fallback local)
+│   ├── blocos.csv         # Lista de blocos lida pela planilha do Google Sheets
+│   ├── obras.xlsx         # Planilha-modelo (fallback local)
 │   └── fotos/             # Fotos locais de exemplo
 ├── mapas/
 │   ├── oficiais/          # PDFs oficiais da PU-UFCG, nomes e ajustes dos blocos por campus

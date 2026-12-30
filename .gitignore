@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 dados/snapshot/
+.~lock.*#
 
 # Instruções locais para agentes de IA
 AGENTS.md

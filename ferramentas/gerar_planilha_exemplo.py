@@ -1,11 +1,14 @@
-"""Gera a planilha de EXEMPLO dados/obras.xlsx (e fotos de exemplo em dados/fotos/).
+"""Gera a lista de blocos dados/blocos.csv e a planilha-modelo dados/obras.xlsx (com fotos de exemplo em dados/fotos/).
 
-A planilha real pode substituir este arquivo mantendo a aba "Obras" e os cabeçalhos.
-Uso: python -I ferramentas/gerar_planilha_exemplo.py   (a partir da pasta do projeto)
+A planilha em uso no Google Sheets lê dados/blocos.csv do GitHub (IMPORTDATA): para incluir um campus nela,
+basta gerar e publicar o CSV, sem importar a planilha-modelo de novo.
+Uso: python -I ferramentas/gerar_planilha_exemplo.py [saida.xlsx]   (a partir da pasta do projeto)
 """
 import ast
+import csv
 import json
 import os
+import sys
 from datetime import date
 
 from openpyxl import Workbook
@@ -16,7 +19,10 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "dados", "obras.xlsx")
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dados", "obras.xlsx")
+CSV_BLOCOS = os.path.join(ROOT, "dados", "blocos.csv")
+CSV_URL = "https://raw.githubusercontent.com/arthurgca/Prefeitura/main/dados/blocos.csv"
+ULTIMA_LINHA = 1000  # linhas já formatadas e com listas nas abas Obras e Rascunho
 FOTOS = os.path.join(ROOT, "dados", "fotos")
 
 # Legenda oficial (mesma transcrição usada em ferramentas/mapa_oficial/assemble.py)
@@ -30,8 +36,15 @@ for campus, arquivo in (("CCBS", "nomes_ccbs.json"), ("Sousa Centro", "nomes_sou
     with open(os.path.join(ROOT, "mapas", "oficiais", arquivo), encoding="utf-8") as fh:
         BLOCOS += sorted({(campus, e["setor"], e["numero"], e["nome"])
                           for entries in json.load(fh)["predios"].values() for e in entries})
-CAMPI = list(dict.fromkeys(b[0] for b in BLOCOS))
-SETORES = sorted({b[1] for b in BLOCOS})
+
+
+def rotulo_bloco(campus, setor, num, nome):
+    """Opção da lista de blocos, ex.: "Sousa Centro · C02 · CENTRAL DE AULAS". O server.py lê o campus e o código daqui."""
+    ref = f"{setor}{num:02d}"
+    return f"{campus} · {ref} · {nome.removesuffix(f' ({ref})')}"
+
+
+ROTULOS = {b[:3]: rotulo_bloco(*b) for b in BLOCOS}
 
 STATUS = ["Planejada", "Em andamento", "Paralisada", "Concluída"]
 TIPOS = ["Pintura", "Reforma", "Cobertura", "Elétrica", "Hidráulica", "Climatização", "Acessibilidade",
@@ -39,10 +52,7 @@ TIPOS = ["Pintura", "Reforma", "Cobertura", "Elétrica", "Hidráulica", "Climati
 
 HEADERS = [
     ("ID", 12, "Identificador único da obra. Exemplos usam o prefixo EX-."),
-    ("Campus", 14, "Campus da obra (lista): Sede, CCBS, Sousa Centro ou Sousa BR-230."),
-    ("Setor", 7, "Setor do bloco no mapa oficial: A, B, C ou E (esportivo) na Sede; D no CCBS; A, B ou C em Sousa."),
-    ("Nº no mapa", 10, "Número do marcador do bloco no mapa oficial (ex.: 1 para A01 - Reitoria)."),
-    ("Bloco (nome oficial)", 34, "Preenchido automaticamente pela aba Blocos. Não editar."),
+    ("Bloco", 48, "Escolha na lista. Digite parte do nome ou do código para filtrar (ex.: reitoria, C02)."),
     ("Serviço", 30, "Título curto do serviço (aparece no marcador do mapa)."),
     ("Tipo", 16, "Categoria do serviço (lista)."),
     ("Status", 14, "Planejada, Em andamento, Paralisada ou Concluída (lista)."),
@@ -175,14 +185,7 @@ COL = {h: j for j, (h, _, _) in enumerate(HEADERS, start=1)}
 L = {h: get_column_letter(j) for h, j in COL.items()}
 
 
-def formula_bloco(r, last_bloco):
-    """Nome oficial do bloco, procurado na aba Blocos por campus + setor + nº (ex.: CCBS-D06)."""
-    ref = f'{L["Campus"]}{r}&"-"&{L["Setor"]}{r}&TEXT({L["Nº no mapa"]}{r},"00")'
-    return (f'IFERROR(INDEX(Blocos!$E$2:$E${last_bloco},MATCH({ref},'
-            f'Blocos!$A$2:$A${last_bloco},0)),"BLOCO NÃO ENCONTRADO")')
-
-
-def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, arial, bold_white, formula_font, border, tab_color):
+def _configurar_aba_obras(ws, rows_data, *, head_fill, input_fill, arial, bold_white, border, tab_color):
     """Configura uma aba com estrutura padrão de obras (usada em 'Obras' e 'Rascunho')."""
     ws.sheet_properties.tabColor = tab_color
     ws.append([h for h, _, _ in HEADERS])
@@ -203,41 +206,31 @@ def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, a
             rel = f"dados/fotos/{obra_id}-{i}.jpg"
             foto_exemplo(os.path.join(ROOT, rel), obra_id, serv, i, nfotos, status)
             fotos.append(rel)
-        row = ws.max_row + 1
-        ws.append([obra_id, campus, sec, num, None, serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato,
+        ws.append([obra_id, ROTULOS[campus, sec, num], serv, tipo, status, pct, ini, prev, concl, fiscal, emp, contrato,
                    valor, desc, "; ".join(fotos), atual, obs])
-        ws.cell(row=row, column=COL["Bloco (nome oficial)"]).value = f"={formula_bloco(row, last_bloco)}"
 
     n_last = ws.max_row
-    end = n_last + 200
-    col_bloco = COL["Bloco (nome oficial)"]
-    cols_texto = {COL[h] for h in ("Serviço", "Descrição", "Fotos", "Observações")}
+    end = ULTIMA_LINHA
+    cols_texto = {COL[h] for h in ("Bloco", "Serviço", "Descrição", "Fotos", "Observações")}
     for row in ws.iter_rows(min_row=2, max_row=end, max_col=len(HEADERS)):
         for c in row:
             c.font = arial
             c.border = border
             c.alignment = Alignment(vertical="top", wrap_text=c.column in cols_texto)
-            if c.column != col_bloco:
-                c.fill = input_fill
-            else:
-                c.font = formula_font
+            c.fill = input_fill
     for r in range(2, end + 1):
         ws.cell(row=r, column=COL["% concluído"]).number_format = "0%"
         for h in ("Início", "Previsão de término", "Conclusão", "Última atualização"):
             ws.cell(row=r, column=COL[h]).number_format = "DD/MM/YYYY"
         ws.cell(row=r, column=COL["Valor (R$)"]).number_format = '"R$" #,##0.00'
-    # Linhas futuras já com a fórmula do nome do bloco
-    for r in range(n_last + 1, end + 1):
-        ws.cell(row=r, column=col_bloco).value = f'=IF({L["Setor"]}{r}="","",{formula_bloco(r, last_bloco)})'
-
-    dv_campus = DataValidation(type="list", formula1='"' + ",".join(CAMPI) + '"', allow_blank=True,
-                               error="Escolha um campus da lista.", showErrorMessage=True)
-    dv_setor = DataValidation(type="list", formula1='"' + ",".join(SETORES) + '"', allow_blank=True)
+    # As opções de Bloco e Tipo vêm da aba Blocos: para mudar a lista, edite a aba, não a regra
+    dv_bloco = DataValidation(type="list", formula1="Blocos!$A$2:$A$2000", allow_blank=True,
+                              error="Escolha um bloco da lista.", showErrorMessage=True)
     dv_status = DataValidation(type="list", formula1='"' + ",".join(STATUS) + '"', allow_blank=True)
-    dv_tipo = DataValidation(type="list", formula1='"' + ",".join(TIPOS) + '"', allow_blank=True)
+    dv_tipo = DataValidation(type="list", formula1="Blocos!$C$2:$C$200", allow_blank=True)
     dv_pct = DataValidation(type="decimal", operator="between", formula1="0", formula2="1", allow_blank=True,
                             error="Use um percentual entre 0% e 100%.", showErrorMessage=True)
-    for dv, h in ((dv_campus, "Campus"), (dv_setor, "Setor"), (dv_status, "Status"), (dv_tipo, "Tipo"),
+    for dv, h in ((dv_bloco, "Bloco"), (dv_status, "Status"), (dv_tipo, "Tipo"),
                   (dv_pct, "% concluído")):
         col = L[h]
         ws.add_data_validation(dv)
@@ -248,48 +241,59 @@ def _configurar_aba_obras(ws, last_bloco, rows_data, *, head_fill, input_fill, a
 
 def main():
     os.makedirs(FOTOS, exist_ok=True)
+    with open(CSV_BLOCOS, "w", encoding="utf-8", newline="") as fh:
+        csv.writer(fh, lineterminator="\n").writerows([["Bloco"], *([r] for r in ROTULOS.values())])
     wb = Workbook()
     arial = Font(name="Arial", size=10)
     bold_white = Font(name="Arial", size=10, bold=True, color="FFFFFF")
     head_fill = PatternFill("solid", fgColor="1F3A5F")
     draft_head_fill = PatternFill("solid", fgColor="475569")
     input_fill = PatternFill("solid", fgColor="FFF9DB")
-    formula_font = Font(name="Arial", size=10, color="000000")
     thin = Side(style="thin", color="D0D7DE")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
     # ---------- Aba Blocos (referência oficial) ----------
     wsB = wb.create_sheet("Blocos")
     wsB.sheet_properties.tabColor = "64748B"
-    wsB.append(["Ref", "Campus", "Setor", "Nº no mapa", "Nome oficial"])
-    for campus, sec, i, n in BLOCOS:
-        wsB.append([f"{campus}-{sec}{i:02d}", campus, sec, i, n])
-    for c in wsB[1]:
-        c.font = bold_white; c.fill = head_fill
-    for row in wsB.iter_rows(min_row=2):
+    wsB["A1"], wsB["C1"], wsB["E1"] = "Bloco", "Tipos de serviço", "Atualização automática (Google Sheets)"
+    for i, rotulo in enumerate(ROTULOS.values(), start=2):
+        wsB.cell(row=i, column=1, value=rotulo)
+    for i, tipo in enumerate(TIPOS, start=2):
+        wsB.cell(row=i, column=3, value=tipo)
+    for i, texto in enumerate((
+        "Faça uma vez só: apague a coluna A inteira, dê dois cliques na célula abaixo, copie o texto dela e cole em A1.",
+        f'=IMPORTDATA("{CSV_URL}")',
+        "Depois disso, blocos e campi novos entram na lista sozinhos.",
+    ), start=2):
+        c = wsB.cell(row=i, column=5, value=texto)
+        c.data_type = "s"  # a fórmula aqui é só um texto para copiar
+        c.quotePrefix = True
+    for row in wsB.iter_rows():
         for c in row:
             c.font = arial
-    for col, w in zip("ABCDE", (18, 14, 7, 11, 70)):
+    for ref in ("A1", "C1", "E1"):
+        wsB[ref].font = bold_white
+        wsB[ref].fill = head_fill
+    for col, w in zip("ABCDE", (80, 3, 22, 3, 100)):
         wsB.column_dimensions[col].width = w
     wsB.freeze_panes = "A2"
-    last_bloco = wsB.max_row
 
     # ---------- Aba Obras (produção — lida pelo mapa) ----------
     ws = wb.active
     ws.title = "Obras"
     _configurar_aba_obras(
-        ws, last_bloco, ROWS,
+        ws, ROWS,
         head_fill=head_fill, input_fill=input_fill, arial=arial,
-        bold_white=bold_white, formula_font=formula_font, border=border,
+        bold_white=bold_white, border=border,
         tab_color="16A34A",
     )
 
     # ---------- Aba Rascunho (área de edição — ignorada pelo mapa) ----------
     wsR = wb.create_sheet("Rascunho", 1)
     _configurar_aba_obras(
-        wsR, last_bloco, [],
+        wsR, [],
         head_fill=draft_head_fill, input_fill=input_fill, arial=arial,
-        bold_white=bold_white, formula_font=formula_font, border=border,
+        bold_white=bold_white, border=border,
         tab_color="F59E0B",
     )
 
@@ -311,12 +315,12 @@ def main():
         ("  responsáveis aprovados publiquem, mantendo a aba 'Rascunho' liberada para toda a equipe.", False),
         ("", False),
         ("Como preencher (uma linha por obra):", True),
-        ("• Células em amarelo-claro são para preencher. A coluna 'Bloco (nome oficial)' é automática.", False),
-        ("• Campus: escolha na lista. A obra só aparece no mapa do campus informado; sem campus, ela não aparece no site.", False),
-        ("• Campus + Setor + Nº no mapa identificam o bloco, como no mapa oficial (ex.: Sede + A + 1 = AA - REITORIA).", False),
-        ("  Consulte a aba Blocos. Se aparecer 'BLOCO NÃO ENCONTRADO', confira o campus, o setor e o número.", False),
-        ("• Um bloco pode ter várias obras: use uma linha para cada, repetindo o mesmo Campus, Setor e Nº.", False),
-        ("  Nos exemplos: Reitoria (A 1) e Biblioteca Central (A 19) têm 3 obras cada; CAA (C 8) tem 2.", False),
+        ("• Bloco: escolha na lista. Digite parte do nome ou do código para filtrar (ex.: reitoria, C02).", False),
+        ("  A opção já traz o campus, o código do mapa oficial e o nome. Não digite o bloco à mão.", False),
+        ("• A lista de blocos vem da coluna A da aba 'Blocos'. Para atualizá-la sozinha no Google Sheets, siga a instrução daquela aba.", False),
+        ("• Tipo: para incluir um tipo de serviço, escreva-o no fim da coluna C da aba 'Blocos'.", False),
+        ("• Um bloco pode ter várias obras: use uma linha para cada, repetindo o mesmo bloco.", False),
+        ("  Nos exemplos: Reitoria (A01) e Biblioteca Central (A19) têm 3 obras cada; CAA (C08) tem 2.", False),
         ("  No mapa, o bloco fica com a cor da obra mais urgente (Paralisada > Em andamento > Planejada > Concluída)", False),
         ("  e o cartão do bloco lista todas as obras.", False),
         ("• Status: Planejada, Em andamento, Paralisada ou Concluída. A cor do bloco no mapa segue o status.", False),
@@ -334,7 +338,7 @@ def main():
     wsI.column_dimensions["A"].width = 120
 
     wb.save(OUT)
-    print("salvo:", OUT, "| abas:", wb.sheetnames, "| obras de exemplo:", len(ROWS), "| blocos na referência:", last_bloco - 1)
+    print("salvo:", OUT, "| abas:", wb.sheetnames, "| obras de exemplo:", len(ROWS), "| blocos na lista:", len(ROTULOS))
 
 
 if __name__ == "__main__":

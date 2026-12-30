@@ -94,12 +94,13 @@ PUBLIC_COLUMNS = (
 )
 PUBLIC_COLUMNS_LOOKUP = {col.strip().lower(): col for col in PUBLIC_COLUMNS}
 REQUIRED_COLUMNS = (
-    "Campus",
-    "Setor",
-    "Nº no mapa",
     "Serviço",
     "Status",
 )
+# O bloco vem em uma coluna só ("Sousa Centro · C02 · CENTRAL DE AULAS") ou, no formato antigo, em três
+BLOCO_COLUMN = "Bloco"
+LEGACY_BLOCO_COLUMNS = ("Campus", "Setor", "Nº no mapa")
+BLOCO_RE = re.compile(r"^\s*(.+?)\s*[·|]\s*([A-Za-z])\s*0*(\d{1,3})\b")
 EXTRA_PHOTO_COL_RE = re.compile(r"^fotos?(?:\s*\d+)?$", re.IGNORECASE)
 MEDIA_FILENAME_RE = re.compile(r"^[0-9a-f]{16}\.(?:png|jpg|gif|webp)$")
 
@@ -338,17 +339,28 @@ def _extract_cell_value(cell: ET.Element, shared_strings: list[str]) -> object:
         return raw_v
 
 
+def _parse_bloco(value: object) -> dict[str, object]:
+    """Separa "Campus · C02 · Nome" nas colunas públicas Campus, Setor e Nº no mapa."""
+    m = BLOCO_RE.match(str(value))
+    if not m:
+        return {}
+    return dict(zip(LEGACY_BLOCO_COLUMNS, (m.group(1), m.group(2).upper(), int(m.group(3)))))
+
+
 def _filter_public_row(raw_row: dict[str, object], embedded_urls: list[str]) -> dict[str, object] | None:
     """Mantém SOMENTE as colunas públicas da allowlist e mescla fotos embutidas da linha."""
     out: dict[str, object] = {}
     extra_photos: list[str] = list(embedded_urls)
+    bloco: dict[str, object] = {}
 
     for k, val in raw_row.items():
         if val is None or val == "":
             continue
         k_clean = k.strip()
         k_lower = k_clean.lower()
-        if k_lower in PUBLIC_COLUMNS_LOOKUP:
+        if k_lower == BLOCO_COLUMN.lower():
+            bloco = _parse_bloco(val)
+        elif k_lower in PUBLIC_COLUMNS_LOOKUP:
             canon = PUBLIC_COLUMNS_LOOKUP[k_lower]
             if canon == "Fotos":
                 for part in re.split(r"[;\r\n]+", str(val)):
@@ -362,6 +374,8 @@ def _filter_public_row(raw_row: dict[str, object], embedded_urls: list[str]) -> 
                 clean = sanitize_external_photo_url(part)
                 if clean:
                     extra_photos.append(clean)
+
+    out.update(bloco)  # a coluna única vale mais que as três do formato antigo
 
     # Ignora linha sem ID e sem Serviço
     if not str(out.get("ID") or "").strip() and not str(out.get("Serviço") or "").strip():
@@ -381,7 +395,9 @@ def _filter_public_row(raw_row: dict[str, object], embedded_urls: list[str]) -> 
 def _validate_headers(header_names: list[str], sheet_label: str) -> None:
     """Garante que os cabeçalhos obrigatórios existem antes de aceitar um snapshot."""
     normalized = {h.strip().lower() for h in header_names if h and h.strip()}
-    missing = [col for col in REQUIRED_COLUMNS if col.strip().lower() not in normalized]
+    missing = [col for col in REQUIRED_COLUMNS if col.lower() not in normalized]
+    if BLOCO_COLUMN.lower() not in normalized and any(c.lower() not in normalized for c in LEGACY_BLOCO_COLUMNS):
+        missing.insert(0, f"{BLOCO_COLUMN} (ou {', '.join(LEGACY_BLOCO_COLUMNS)})")
     if missing:
         raise SnapshotValidationError(
             f"Cabeçalhos obrigatórios ausentes em '{sheet_label}': {', '.join(missing)}."

@@ -4,7 +4,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Para adicionar um campus: uma entrada aqui e os arquivos de mapa, nomes e ajustes (ver README).
-// A chave aparece no link (?campus=ccbs); `planilha` é o valor da coluna "Campus" da planilha.
+// A chave aparece no link (?campus=ccbs); `planilha` é o nome do campus na lista de blocos (dados/blocos.csv).
 const CAMPUSES = {
   sede: {
     planilha: 'Sede',
@@ -2656,7 +2656,7 @@ function collectRowPhotos(r) {
   return out;
 }
 
-/** Chave do campus a partir da coluna "Campus" da planilha (sem diferenciar maiúsculas e acentos). */
+/** Chave do campus a partir do nome usado na planilha (sem diferenciar maiúsculas e acentos). */
 function campusFromSheet(v) {
   const norm = (t) => stripAccents(String(t ?? '').trim().toLowerCase());
   return Object.keys(CAMPUSES).find((k) => norm(CAMPUSES[k].planilha) === norm(v)) || null;
